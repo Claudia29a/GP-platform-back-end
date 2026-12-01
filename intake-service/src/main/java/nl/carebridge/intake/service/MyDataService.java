@@ -57,6 +57,16 @@ public class MyDataService {
 		return intakeRepository.findAllByPatientIdOrderBySubmittedAtAsc(protection.hash(patient.id())).stream().map(Intake::getId).toList();
 	}
 
+	/**
+	 * User story nr 11: after the patient changed their email address, the practice's emails must reach the new one,
+	 * also for older questions. The address comes from the verified token, never from the request.
+	 */
+	@Transactional
+	public void updateEmail(CurrentUser patient) {
+		String owner = protection.hash(patient.id());
+		intakeRepository.findAllByPatientIdOrderBySubmittedAtAsc(owner).forEach(question -> question.setPatientEmail(patient.email()));
+	}
+
 	/** Corrects the patient's name on all their questions (GDPR Art. 16). */
 	@Transactional
 	public void rename(CurrentUser patient, String name) {

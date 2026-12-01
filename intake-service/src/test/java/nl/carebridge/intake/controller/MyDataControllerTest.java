@@ -127,6 +127,29 @@ class MyDataControllerTest {
 		verify(myDataService, never()).rename(any(), any());
 	}
 
+	/** User story nr 11 TAC3: the address comes from the verified token; anything in the request is ignored. */
+	@Test
+	void aPatientCopiesTheirNewAddressFromTheirToken() throws Exception {
+		mockMvc.perform(put("/me/data/email").with(user("google-anna", "Anna de Vries", "anna@example.com"))
+						.contentType(MediaType.APPLICATION_JSON).content("{\"email\": \"someone.else@example.com\"}"))
+				.andExpect(status().isNoContent());
+
+		verify(myDataService).updateEmail(PATIENT);
+	}
+
+	/** User story nr 11 TAC3: only a proven address may be copied, and only by a patient. */
+	@Test
+	void anUnverifiedAddressOrAStaffMemberCannotCopyAnAddress() throws Exception {
+		mockMvc.perform(put("/me/data/email").with(jwt().jwt(token -> token.subject("google-anna").claim("name", "Anna")
+								.claim("email", "anna@example.com").claim("email_verified", false))
+						.authorities(currentUserResolver::authorities)))
+				.andExpect(status().isForbidden());
+		mockMvc.perform(put("/me/data/email").with(user("google-gp", "Dr. Jansen", "gp@example.com")))
+				.andExpect(status().isForbidden());
+
+		verify(myDataService, never()).updateEmail(any());
+	}
+
 	@Test
 	void aPatientsQuestionIdsAreListedWithoutAnyHealthDetails() throws Exception {
 		UUID first = UUID.randomUUID();

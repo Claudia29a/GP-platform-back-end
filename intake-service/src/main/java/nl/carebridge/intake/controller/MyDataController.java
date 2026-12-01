@@ -42,6 +42,13 @@ public class MyDataController {
 		myDataService.rename(currentUserResolver.resolve(token), request.name());
 	}
 
+	/** User story nr 11: copies the new, verified address from the token onto the patient's questions. */
+	@PutMapping("/me/data/email")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void updateEmail(@AuthenticationPrincipal Jwt token) {
+		myDataService.updateEmail(currentUserResolver.resolve(token));
+	}
+
 	@DeleteMapping("/me/data")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void delete(@AuthenticationPrincipal Jwt token) {
