@@ -115,6 +115,27 @@ class IntakeRepositoryTest {
 				.containsExactlyInAnyOrder("Anna Jansen", "Patient hash-bram");
 	}
 
+	/** User story nr 11 AC6 TAC3: a changed address lands on that patient's questions only, and stays encrypted. */
+	@Test
+	void aChangedAddressLandsOnlyOnThatPatientsQuestionsEncrypted() {
+		repository.save(intake("hash-anna", Set.of(Symptom.FEVER), Instant.now()));
+		repository.save(intake("hash-bram", Set.of(Symptom.FEVER), Instant.now()));
+		entityManager.flush();
+		entityManager.clear();
+
+		repository.findAllByPatientIdOrderBySubmittedAtAsc("hash-anna").forEach(question -> question.setPatientEmail("anna.new@example.org"));
+		entityManager.flush();
+		entityManager.clear();
+
+		assertThat(repository.findAllByPatientIdOrderBySubmittedAtAsc("hash-anna")).extracting(Intake::getPatientEmail)
+				.containsExactly("anna.new@example.org");
+		assertThat(repository.findAllByPatientIdOrderBySubmittedAtAsc("hash-bram")).extracting(Intake::getPatientEmail)
+				.doesNotContain("anna.new@example.org");
+		Object stored = entityManager.getEntityManager().createNativeQuery("SELECT patient_email FROM intake WHERE patient_id = 'hash-anna'")
+				.getSingleResult();
+		assertThat(stored.toString()).doesNotContain("anna.new");
+	}
+
 	@Test
 	void deletingAPatientsQuestionsLeavesOtherPatientsAlone() {
 		repository.save(intake("hash-anna", Set.of(Symptom.FEVER), Instant.now()));

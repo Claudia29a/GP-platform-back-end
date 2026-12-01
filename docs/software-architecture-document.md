@@ -12,7 +12,7 @@ The platform never suggests or assigns a diagnosis. The patient describes what t
 
 ### 1.1 What changed since version 2
 
-Version 2 described the plan before the first line of code. Version 3 describes CareBridge as it runs now, after ten user stories, and records the decisions made on the way (ADR-010 to ADR-014).
+Version 2 described the plan before the first line of code. Version 3 describes CareBridge as it runs now, after eleven user stories, and records the decisions made on the way (ADR-010 to ADR-014).
 
 | Topic | Version 2 (plan) | Version 3 (now) |
 | --- | --- | --- |
@@ -81,6 +81,7 @@ The semester delivered the processes from section 2.3 in small increments, each 
 | 8 | A GP view in a fixed pattern | The key facts first; nothing is lost |
 | 9 | The GP invites the patient to make an appointment | The link comes from the settings, never from the GP |
 | 10 | Book an appointment in CareBridge | A time can never be booked twice, even when two patients book at once (ADR-014) |
+| 11 | Change the email address | A sensitive change across services, proven with a code and the password |
 
 Next to the user stories, work driven by teacher feedback and GDPR made the platform safer and faster: encryption of personal data (ADR-012), privacy consent, My data with download, correction and deletion, the staff access log, automatic deletion of questions, replies and appointments 6 months after a question was sent, stricter sign-up (mail-server check, unconfirmed accounts deleted after 24 hours), the gateway secret (ADR-013), a faster first sign-in after the apps wake up (section 9.4), and secrets kept out of the repositories. `docs/acceptance-criteria.md` lists these as stories too, with an older numbering that it explains at the top.
 
@@ -136,8 +137,8 @@ Each service matches a part of the practice process in section 2.3 and owns the 
 | Service | Responsibility | Owns (own database) | Main endpoints |
 | --- | --- | --- | --- |
 | Front-end (Angular + nginx) | All screens for the three roles; nginx serves the app, forwards API calls and adds the gateway secret | Nothing | `/api/…` to the Intake Service, `/api/account/…`, `/api/messaging/…` |
-| Account Service | Email and password accounts: sign-up, email verification, sign-in, signing tokens, the user's own account details | Accounts (email and name encrypted, email hash for lookups, BCrypt password hash), verification codes (hashed), sign-up counts per IP (hashed) | `POST /accounts`, `POST /accounts/verify`, `POST /accounts/verify/resend`, `POST /login`, `GET/PUT/DELETE /accounts/me`, `GET /.well-known/jwks.json` |
-| Intake Service | Receives and validates questions; calculates the severity score; keeps the queue and the manual order; privacy consent; access log; My data | Questions and their answers (encrypted), queue position, privacy consent, access log | `POST/GET /intakes`, `GET /intakes/{id}`, `GET /intakes/{id}/access-log`, `GET /intakes/{id}/recipient`, `GET /queue`, `PUT /queue/order`, `/privacy-consent`, `GET/DELETE /me/data`, `PUT /me/data/name`, `GET /me/question-ids` |
+| Account Service | Email and password accounts: sign-up, email verification, sign-in, signing tokens, the user's own account details | Accounts (email and name encrypted, email hash for lookups, BCrypt password hash), verification codes (hashed), sign-up counts per IP (hashed) | `POST /accounts`, `POST /accounts/verify`, `POST /accounts/verify/resend`, `POST /login`, `GET/PUT/DELETE /accounts/me`, `POST /accounts/me/email`, `POST /accounts/me/email/confirm`, `GET /.well-known/jwks.json` |
+| Intake Service | Receives and validates questions; calculates the severity score; keeps the queue and the manual order; privacy consent; access log; My data | Questions and their answers (encrypted), queue position, privacy consent, access log | `POST/GET /intakes`, `GET /intakes/{id}`, `GET /intakes/{id}/access-log`, `GET /intakes/{id}/recipient`, `GET /queue`, `PUT /queue/order`, `/privacy-consent`, `GET/DELETE /me/data`, `PUT /me/data/name`, `PUT /me/data/email`, `GET /me/question-ids` |
 | Messaging Service | The GP's replies and the email that there is one; invitations; free times, bookings, cancellations and the list per day (ADR-014) | Replies and invitations (encrypted), appointments (patient name encrypted, account ID hashed) | `POST/GET /questions/{id}/replies`, `GET/DELETE /me/replies`, `GET /appointments/free`, `POST /replies/{id}/appointment`, `DELETE /appointments/{id}`, `GET /appointments?day=` |
 | Google Sign-In (external) | Login and identity for Google users | Google accounts and credentials | Standard OpenID Connect |
 | Brevo (external) | Sends the emails over SMTP | Email delivery | SMTP |
@@ -250,7 +251,8 @@ Each flow involves at most two services, which keeps failures easy to trace.
 
 1. My data shows everything CareBridge holds about the patient, from all three services, and downloads it as one file.
 2. The patient can correct their name, and sees which staff opened each question and when.
-3. Deleting the account removes the replies and appointments first, then the questions, then the account. Questions, replies and appointments are also deleted automatically 6 months after a question was sent.
+3. A patient with an email account can change their email address: they type the new address and their current password, and a code goes to the new address. Only the right code changes the account; the old address gets a notice, and the Intake Service copies the new address from the new token onto the patient's questions, so the practice's emails reach it (user story 11).
+4. Deleting the account removes the replies and appointments first, then the questions, then the account. Questions, replies and appointments are also deleted automatically 6 months after a question was sent.
 
 ## 8. Security and privacy
 
@@ -260,7 +262,7 @@ Each flow involves at most two services, which keeps failures easy to trace.
 - **Encryption.** Personal data is encrypted per service with AES-256-GCM; lookups use keyed hashes; passwords are BCrypt hashes (ADR-012).
 - **Emails.** Codes, links, dates and times only; never health details or the reply.
 - **Browser.** A Content Security Policy only allows CareBridge's own scripts; Google's script loads only after "Continue with Google". Text typed by users is always escaped.
-- **GDPR.** Consent before the first question, a privacy page (GDPR Article 13), My data with download, correction and deletion, the staff access log, and deletion after 6 months. The open points (changing the email address of an account; narrowing the database firewall, which is not possible at €0) are in `docs/gdpr-checklist.md`.
+- **GDPR.** Consent before the first question, a privacy page (GDPR Article 13), My data with download, correction and deletion, the staff access log, and deletion after 6 months. Patients can also change their email address (user story 11). The open point, narrowing the database firewall, which is not possible at €0, is in `docs/gdpr-checklist.md`.
 - **Secrets.** Keys, passwords and the gateway secret are secrets in GitHub and Azure, never in the repositories; the data keys are backed up outside Azure.
 - **Dependencies.** Every image is scanned for known vulnerabilities (Trivy) on every pull request and every week; Dependabot proposes updates.
 
@@ -302,7 +304,7 @@ Every user story gets a BDTM risk class before it is built: damage if it fails t
 | Integration | Testcontainers with a real PostgreSQL | Migrations, encryption, unique rules and concurrency against a real database |
 | End-to-end | Playwright on the whole platform | A user's path through the real app, services, databases and emails (Mailpit) |
 
-On 1 December 2026 there are 614 automated tests: Intake Service 132, Account Service 94, Messaging Service 105, front-end 195 (unit and component) and 88 end-to-end tests. Every test states its type, and every end-to-end test is named after the acceptance criterion it proves. Coverage of new code must be at least 80% for the SonarQube quality gate.
+On 1 December 2026 there are 653 automated tests: Intake Service 136, Account Service 116, Messaging Service 105, front-end 205 (unit and component) and 91 end-to-end tests. Every test states its type, and every end-to-end test is named after the acceptance criterion it proves. Coverage of new code must be at least 80% for the SonarQube quality gate.
 
 ## 11. Open questions and next steps
 
@@ -310,6 +312,5 @@ On 1 December 2026 there are 614 automated tests: Intake Service 132, Account Se
 - ☐ Observability: logs, metrics and traces across nginx and the three services, within the free tier (teacher challenge).
 - ☐ Releasing without users noticing: zero-downtime deploys with Azure Container Apps revisions, database changes in two steps, and feature flags (teacher challenge).
 - ☐ DORA metrics: deployment frequency, lead time for changes, change failure rate and time to restore, measured from the GitHub pipelines (teacher challenge).
-- ☐ Changing the email address of an account (GDPR).
 - ☐ Staff cancelling or moving an appointment, and a reminder email the day before.
 - ☐ A private network and a narrower database firewall when there is budget (ADR-013).

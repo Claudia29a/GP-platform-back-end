@@ -48,7 +48,7 @@ Health data is special category data (Article 9), the strictest kind. A question
 | Right | Status | Today | Still needed |
 | --- | --- | --- | --- |
 | See their data (Art. 15) | ✅ | My data shows everything stored, including who opened each question | |
-| Correct their data (Art. 16) | 🟡 | Email accounts correct their name under My data; a Google user's name comes from Google | Changing the email address means a new account. |
+| Correct their data (Art. 16) | ✅ | Email accounts correct their name and change their email address under My data (User story nr 11: password again, a code to the new address, a notice to the old one); a Google user's name and address come from Google | |
 | Delete their data (Art. 17) | ✅ | Delete my account removes the account, questions and permission at once; backups clear after 7 days | A real practice must check the legal retention period for medical records first. |
 | Take their data with them (Art. 20) | ✅ | Download my data gives one JSON file | |
 | Limit or object (Art. 18, 21) | 📄 | No process | A contact address and a process at the practice. |
@@ -100,5 +100,6 @@ The next feature touches this checklist directly, so it starts with these rules:
 
 In order of importance. Each becomes a user story, with acceptance criteria and tests first.
 
-1. Changing the email address of an account.
-2. Narrowing the database firewall, once a paid virtual network is possible.
+1. Narrowing the database firewall, once a paid virtual network is possible.
+
+Done: changing the email address of an account (User story nr 11).

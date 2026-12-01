@@ -107,23 +107,33 @@ public class VerificationService {
 		account.setVerificationCodeHash(hash(account, code));
 		account.setVerificationExpiresAt(now.plus(properties.codeLifetime()));
 		account.setVerificationAttempts(0);
+		countCodeSent(account, now);
+		accountRepository.save(account);
+		mailer.send(account.getEmail(), code, properties.codeLifetime());
+	}
+
+	/** Every code counts towards the same limits, also the code for a new address (User story nr 11). */
+	void countCodeSent(Account account, Instant now) {
 		account.setLastCodeSentAt(now);
 		if (account.getCodesSentSince() == null || !now.isBefore(account.getCodesSentSince().plus(HOUR))) {
 			account.setCodesSentSince(now);
 			account.setCodesSentCount(0);
 		}
 		account.setCodesSentCount(account.getCodesSentCount() + 1);
-		accountRepository.save(account);
-		mailer.send(account.getEmail(), code, properties.codeLifetime());
 	}
 
-	private Optional<Duration> waitBeforeSending(Account account, Instant now) {
+	Optional<Duration> waitBeforeSending(Account account, Instant now) {
 		if (account.getLastCodeSentAt() != null) {
 			Instant allowed = account.getLastCodeSentAt().plus(properties.resendInterval());
 			if (now.isBefore(allowed)) {
 				return Optional.of(Duration.between(now, allowed));
 			}
 		}
+		return waitForHourlyLimit(account, now);
+	}
+
+	/** The limit on codes per hour, shared by every kind of code. */
+	Optional<Duration> waitForHourlyLimit(Account account, Instant now) {
 		if (account.getCodesSentSince() != null && account.getCodesSentCount() >= properties.maxCodesPerHour()) {
 			Instant allowed = account.getCodesSentSince().plus(HOUR);
 			if (now.isBefore(allowed)) {
