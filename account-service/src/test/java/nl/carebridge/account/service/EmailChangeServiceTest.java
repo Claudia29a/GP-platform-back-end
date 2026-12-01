@@ -176,6 +176,19 @@ class EmailChangeServiceTest {
 		service.request(anna.getId(), NEW, "Secret12");
 
 		assertThatThrownBy(() -> service.request(anna.getId(), NEW, "Secret12")).isInstanceOf(TooManyRequestsException.class);
+		clock.advance(Duration.ofMinutes(1));
+		service.request(anna.getId(), NEW, "Secret12");
+	}
+
+	/** The sign-up code went to another inbox, so it does not hold back the code for a new address; the hourly limit does. */
+	@Test
+	void aRecentSignUpCodeDoesNotBlockButTheHourlyLimitDoes() {
+		anna.setLastCodeSentAt(clock.instant());
+		service.request(anna.getId(), NEW, "Secret12");
+
+		anna.setEmailChangeExpiresAt(null);
+		anna.setCodesSentCount(5);
+		assertThatThrownBy(() -> service.request(anna.getId(), NEW, "Secret12")).isInstanceOf(TooManyRequestsException.class);
 	}
 
 	@Test

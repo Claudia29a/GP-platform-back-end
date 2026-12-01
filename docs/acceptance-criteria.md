@@ -280,3 +280,24 @@ appointments live in the Messaging Service, which already keeps the invitation. 
 
 Also: after signing in, a link from an email (such as the booking link) now opens the page it pointed to, and only
 pages of CareBridge itself (`unit` auth.guards.spec · `e2e` User story nr 10 AC1 AC2 AC5).
+
+## User story nr 11: change the email address
+
+Risk class A (BDTM): damage high, because an account could be taken over or health notifications could go to
+someone else's address; chance medium, because of codes, three services and the stored copies of the address.
+Only email and password accounts; a Google account's address belongs to Google.
+
+| Criterion | Proof |
+| --- | --- |
+| AC1 a code goes to the new address after the current password | `e2e` User story nr 11 AC1 AC2 AC3 AC5 · `component` change-email.spec · `unit` EmailChangeServiceTest, CodeMailerTest, my-data.service.spec |
+| AC2 the right code changes the address; the patient stays signed in | `e2e` User story nr 11 AC1 AC2 AC3 AC5 · `api` AccountControllerTest · `integration` AccountServiceIntegrationTest · `component` change-email.spec |
+| AC3 nothing changes before the code; a wrong or expired code gets a message; a new code can be sent | `e2e` User story nr 11 AC1 AC2 AC3 AC5 · `unit` EmailChangeServiceTest · `component` change-email.spec |
+| AC4 a wrong password, an invalid or taken address, or a domain without mail servers is refused without a code | `e2e` User story nr 11 AC4 · `unit` EmailChangeServiceTest · `api` AccountControllerTest · `component` change-email.spec |
+| AC5 the old address is told, without the new address or health details | `e2e` User story nr 11 AC1 AC2 AC3 AC5 · `unit` CodeMailerTest |
+| AC6 the practice's emails go to the new address, also for older questions | `e2e` User story nr 11 AC6 · `api` MyDataControllerTest · `integration` IntakeRepositoryTest · `unit` MyDataServiceTest |
+| AC7 a Google account is told its address is managed by Google | `component` change-email.spec |
+| TAC1 two endpoints; a 6-digit code, hashed, 15 minutes, 5 tries; one new code a minute and the shared hourly limit | `unit` EmailChangeServiceTest · `api` AccountControllerTest |
+| TAC2 the address is stored encrypted with a new lookup hash | `integration` AccountServiceIntegrationTest |
+| TAC3 the Intake Service takes the new address from the verified token only | `api` MyDataControllerTest · `integration` IntakeRepositoryTest |
+| TAC4 the role follows the new verified address, which needs its code | `unit` EmailChangeServiceTest · `integration` AccountServiceIntegrationTest |
+| TAC5 no address or code in the log; a failed notice does not stop the change | `unit` EmailChangeServiceTest, CodeMailerTest |

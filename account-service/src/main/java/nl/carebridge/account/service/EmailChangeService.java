@@ -78,7 +78,7 @@ public class EmailChangeService {
 		}
 		mailDomainChecker.requireMailDomain(email);
 		Instant now = Instant.now(clock);
-		Optional<Duration> wait = verification.waitBeforeSending(account, now);
+		Optional<Duration> wait = waitBeforeNewCode(account, now);
 		if (wait.isPresent()) {
 			throw new TooManyRequestsException("Please wait before asking for a new code.", wait.get());
 		}
@@ -122,6 +122,20 @@ public class EmailChangeService {
 		Account saved = accountRepository.save(account);
 		mailer.sendEmailChangedNotice(oldEmail);
 		return saved;
+	}
+
+	/**
+	 * One code for a new address per minute, counted from the last such code: the sign-up code went to another inbox,
+	 * so it does not count here. The hourly limit is shared with every other code.
+	 */
+	private Optional<Duration> waitBeforeNewCode(Account account, Instant now) {
+		if (account.getEmailChangeExpiresAt() != null) {
+			Instant allowed = account.getEmailChangeExpiresAt().minus(properties.codeLifetime()).plus(properties.resendInterval());
+			if (now.isBefore(allowed)) {
+				return Optional.of(Duration.between(now, allowed));
+			}
+		}
+		return verification.waitForHourlyLimit(account, now);
 	}
 
 	private Account find(UUID accountId) {

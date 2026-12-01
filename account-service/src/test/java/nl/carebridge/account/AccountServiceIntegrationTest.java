@@ -163,8 +163,8 @@ class AccountServiceIntegrationTest {
 		mockMvc.perform(post("/accounts").contentType(MediaType.APPLICATION_JSON)
 						.content("{\"name\": \"Fay\", \"email\": \"fay@example.com\", \"password\": \"Secret12\"}"))
 				.andExpect(status().isCreated());
-		// Verified, and the sign-up code is more than a minute old, so a new code may be sent.
-		jdbc.update("UPDATE account SET email_verified = true, last_code_sent_at = NULL WHERE email_hash = ?", protection.hash("fay@example.com"));
+		// Verified straight after signing up: the sign-up code does not hold back the code for a new address.
+		jdbc.update("UPDATE account SET email_verified = true WHERE email_hash = ?", protection.hash("fay@example.com"));
 		String token = JsonPath.read(mockMvc.perform(post("/login").contentType(MediaType.APPLICATION_JSON)
 						.content("{\"email\": \"fay@example.com\", \"password\": \"Secret12\"}"))
 				.andReturn().getResponse().getContentAsString(), "$.token");

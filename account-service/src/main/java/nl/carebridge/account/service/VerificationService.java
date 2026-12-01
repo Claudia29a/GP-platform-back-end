@@ -129,6 +129,11 @@ public class VerificationService {
 				return Optional.of(Duration.between(now, allowed));
 			}
 		}
+		return waitForHourlyLimit(account, now);
+	}
+
+	/** The limit on codes per hour, shared by every kind of code. */
+	Optional<Duration> waitForHourlyLimit(Account account, Instant now) {
 		if (account.getCodesSentSince() != null && account.getCodesSentCount() >= properties.maxCodesPerHour()) {
 			Instant allowed = account.getCodesSentSince().plus(HOUR);
 			if (now.isBefore(allowed)) {
