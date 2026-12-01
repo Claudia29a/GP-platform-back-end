@@ -1,6 +1,6 @@
 # ADR-010 Email and password sign-in next to Google, in a separate Account Service
 
-**Status:** Accepted on 28 October 2026. Extends ADR-006 (Google Sign-In stays); refines ADR-004 (a fourth service).
+**Status:** Accepted on 28 October 2026. Extends ADR-006 (Google Sign-In stays); refines ADR-004 (a fourth service). Email verification was added in ADR-011.
 
 ## Context
 
