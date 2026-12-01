@@ -1,6 +1,8 @@
 # Acceptance criteria and their proof
 
-Every criterion from the user stories, and what proves it. The stories are numbered in the order of the user story document.
+Every criterion from the user stories, and what proves it.
+
+**Numbering:** "Story 1" to "Story 12" below use this file's older numbering; from "User story nr 8" on, the numbers are those of the User Story document and of the commit messages. Stories 1 to 5 are the same in both. Story 7 here is user story 6 (email verification) and Story 12 here is user story 7 (the doctor replies). Stories 6, 8, 9, 10 and 11 here (privacy and consent, my data and the access log, stricter sign-up, faster start, GDPR leftovers) are quality and GDPR work without a number in the User Story document.
 
 **How the pipeline proves them:** on every push and pull request, the pipelines run the automated tests, then start the whole platform and run the end-to-end tests in a real browser. The deploy job only runs when everything passed. Each run page on GitHub shows an acceptance report, and the full report is attached to the run as `e2e-report`.
 

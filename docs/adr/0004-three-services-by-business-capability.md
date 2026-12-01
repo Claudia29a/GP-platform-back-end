@@ -1,6 +1,6 @@
 # ADR-004 Three services split by business capability
 
-**Status:** Accepted
+**Status:** Accepted. Refined by ADR-010 (a fourth service, the Account Service) and ADR-014 (appointments live in the Messaging Service; there is no Appointment Service).
 
 ## Context
 
