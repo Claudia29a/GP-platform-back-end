@@ -321,3 +321,24 @@ chance medium, because the codes and limits already existed but the flow is new.
 | TAC3 a correct code also confirms the address | `unit` PasswordResetServiceTest |
 | TAC4 no address, code or password in the log; a failed email does not stop the change | `unit` PasswordResetServiceTest, CodeMailerTest |
 | TAC5 an existing session ends within an hour at the latest | Documented in `docs/gdpr-checklist.md` (Passwords) |
+
+## User story nr 13: the practice moves or cancels appointments, and reminders
+
+Risk class A (BDTM): damage high, because a patient could miss care or come at the wrong time; chance high, because
+of a scheduled job, emails and two people changing the same time. The appointment keeps the patient's email address,
+encrypted, for emails without a signed-in patient. Reminders run in the Messaging Service; a daily GitHub Actions job
+wakes it (ADR-015).
+
+| Criterion | Proof |
+| --- | --- |
+| AC1 staff move an appointment to another free time, on the question page and in the Appointments list | `e2e` User story nr 13 AC1 AC3 · `component` appointment-actions.spec, intake-detail.spec, appointments-list.spec · `api` AppointmentControllerTest · `unit` AppointmentServiceTest, appointment.service.spec |
+| AC2 staff cancel after confirming; the patient can choose a new time | `e2e` User story nr 13 AC2 AC3 · `component` appointment-actions.spec · `api` AppointmentControllerTest · `unit` AppointmentServiceTest |
+| AC3 the patient gets an email with the old and new time, or the cancellation, without health details | `e2e` User story nr 13 AC1 AC3, AC2 AC3 · `unit` ReplyNotifierTest |
+| AC4 a reminder about a day before, once; a moved appointment gets a new one; booked within a day, the confirmation is the reminder | `unit` AppointmentServiceTest, ReplyNotifierTest · `integration` AppointmentRepositoryTest |
+| AC5 moving to a time just taken gives the clear conflict and changes nothing | `e2e` User story nr 13 AC5 AC6 · `integration` AppointmentRepositoryTest · `unit` AppointmentServiceTest · `component` appointment-actions.spec |
+| AC6 patients cannot move; staff cannot book | `e2e` User story nr 13 AC5 AC6 · `api` AppointmentControllerTest · `unit` AppointmentServiceTest |
+| TAC1 `PUT /appointments/{id}` for staff; free times and `DELETE` for staff too | `api` AppointmentControllerTest |
+| TAC2 the email address stored encrypted (V5); after an email change it follows the verified token | `api` AppointmentControllerTest · `integration` AppointmentRepositoryTest · `unit` AppointmentServiceTest, my-data.service.spec |
+| TAC3 the reminder job at start-up and every hour; only appointments within a day without a reminder | `unit` AppointmentServiceTest · `integration` AppointmentRepositoryTest |
+| TAC4 a daily GitHub Actions job wakes the service | `.github/workflows/wake-for-reminders.yml`, ADR-015 |
+| TAC5 a failed email keeps the change; a failed reminder is tried again | `unit` AppointmentServiceTest |
