@@ -58,6 +58,26 @@ public class CodeMailer {
 				""");
 	}
 
+	/** User story nr 12: the code to set a new password. */
+	public boolean sendPasswordResetCode(String to, String code, Duration lifetime) {
+		return send(to, "Your CareBridge code", """
+				Your CareBridge code is %s
+
+				Type this code in CareBridge to set a new password. It works for %d minutes.
+
+				If you did not ask for a new password, you can ignore this email; your password stays the same.
+				""".formatted(code, lifetime.toMinutes()));
+	}
+
+	/** User story nr 12: tells the patient the password was changed, so they notice if someone else did it. */
+	public boolean sendPasswordChangedNotice(String to) {
+		return send(to, "Your CareBridge password was changed", """
+				The password of your CareBridge account was changed.
+
+				If you did not do this, use "Forgot your password?" on the sign-in page straight away, and contact your GP practice.
+				""");
+	}
+
 	private boolean send(String to, String subject, String text) {
 		SimpleMailMessage mail = new SimpleMailMessage();
 		mail.setFrom(from);

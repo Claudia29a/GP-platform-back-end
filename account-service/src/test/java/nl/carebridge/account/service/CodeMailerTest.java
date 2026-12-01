@@ -74,4 +74,26 @@ class CodeMailerTest {
 
 		assertThat(new CodeMailer(sender, "CareBridge <no-reply@carebridge.test>").sendEmailChangedNotice("old@example.com")).isFalse();
 	}
+
+	/** User story nr 12 AC1: the code to set a new password. */
+	@Test
+	void sendsTheCodeForANewPassword() {
+		assertThat(new CodeMailer(sender, "CareBridge <no-reply@carebridge.test>").sendPasswordResetCode("anna@example.com", "654321", java.time.Duration.ofMinutes(15))).isTrue();
+
+		org.mockito.ArgumentCaptor<org.springframework.mail.SimpleMailMessage> mail = org.mockito.ArgumentCaptor.forClass(org.springframework.mail.SimpleMailMessage.class);
+		org.mockito.Mockito.verify(sender).send(mail.capture());
+		assertThat(mail.getValue().getSubject()).isEqualTo("Your CareBridge code");
+		assertThat(mail.getValue().getText()).contains("654321", "new password", "15 minutes", "you can ignore this email");
+	}
+
+	/** User story nr 12 AC6 TAC4: the patient hears that the password was changed, without the password. */
+	@Test
+	void tellsThePatientThatThePasswordWasChanged() {
+		assertThat(new CodeMailer(sender, "CareBridge <no-reply@carebridge.test>").sendPasswordChangedNotice("anna@example.com")).isTrue();
+
+		org.mockito.ArgumentCaptor<org.springframework.mail.SimpleMailMessage> mail = org.mockito.ArgumentCaptor.forClass(org.springframework.mail.SimpleMailMessage.class);
+		org.mockito.Mockito.verify(sender).send(mail.capture());
+		assertThat(mail.getValue().getSubject()).isEqualTo("Your CareBridge password was changed");
+		assertThat(mail.getValue().getText()).contains("If you did not do this");
+	}
 }
