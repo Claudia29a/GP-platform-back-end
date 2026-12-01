@@ -99,6 +99,19 @@ class PasswordResetServiceTest {
 		verify(mailer, times(1)).sendPasswordResetCode(anyString(), anyString(), any());
 	}
 
+	/** A sign-up code just before does not hold back the password code; the hourly limit still does. */
+	@Test
+	void aRecentSignUpCodeDoesNotBlockButTheHourlyLimitDoes() {
+		anna.setLastCodeSentAt(clock.instant());
+		service.forgot(EMAIL);
+		verify(mailer, times(1)).sendPasswordResetCode(anyString(), anyString(), any());
+
+		clock.advance(Duration.ofMinutes(2));
+		anna.setCodesSentCount(5);
+		service.forgot(EMAIL);
+		verify(mailer, times(1)).sendPasswordResetCode(anyString(), anyString(), any());
+	}
+
 	@Test
 	void theRightCodeSetsTheNewPasswordUnlocksConfirmsAndTellsThePatient() {
 		anna.setEmailVerified(false);

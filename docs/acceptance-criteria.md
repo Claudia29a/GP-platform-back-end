@@ -301,3 +301,23 @@ Only email and password accounts; a Google account's address belongs to Google.
 | TAC3 the Intake Service takes the new address from the verified token only | `api` MyDataControllerTest · `integration` IntakeRepositoryTest |
 | TAC4 the role follows the new verified address, which needs its code | `unit` EmailChangeServiceTest · `integration` AccountServiceIntegrationTest |
 | TAC5 no address or code in the log; a failed notice does not stop the change | `unit` EmailChangeServiceTest, CodeMailerTest |
+
+## User story nr 12: forgot password
+
+Risk class A (BDTM): damage high, because whoever gets through this flow owns the account and its health questions;
+chance medium, because the codes and limits already existed but the flow is new.
+
+| Criterion | Proof |
+| --- | --- |
+| AC1 "Forgot your password?" on the sign-in page; type the address and send a code | `e2e` User story nr 12 AC1 AC3 AC5 AC6 · `component` sign-in.spec, forgot-password.spec · `unit` account-api.service.spec |
+| AC2 the same message for every address | `e2e` User story nr 12 AC2 AC7 · `api` AccountControllerTest · `component` forgot-password.spec |
+| AC3 the right code and a good password change it and sign the patient in | `e2e` User story nr 12 AC1 AC3 AC5 AC6 · `api` AccountControllerTest · `integration` AccountServiceIntegrationTest · `component` forgot-password.spec |
+| AC4 a wrong or expired code, a weak or repeated-wrong password: a clear message and no change; a new code can be sent | `e2e` User story nr 12 AC4 · `unit` PasswordResetServiceTest · `component` forgot-password.spec |
+| AC5 the old password stops working and a lock ends | `e2e` User story nr 12 AC1 AC3 AC5 AC6, AC5 · `unit` PasswordResetServiceTest · `integration` AccountServiceIntegrationTest |
+| AC6 an email that the password was changed, without the password | `e2e` User story nr 12 AC1 AC3 AC5 AC6 · `unit` CodeMailerTest |
+| AC7 no code for an address without an account | `e2e` User story nr 12 AC2 AC7 · `unit` PasswordResetServiceTest |
+| TAC1 always 202; a hashed 6-digit code, 15 minutes, 5 tries; one code a minute and the shared hourly limit | `unit` PasswordResetServiceTest · `api` AccountControllerTest |
+| TAC2 the rules checked by the back-end too; only a BCrypt hash; the same 400 for every wrong code | `unit` PasswordResetServiceTest · `api` AccountControllerTest · `integration` AccountServiceIntegrationTest |
+| TAC3 a correct code also confirms the address | `unit` PasswordResetServiceTest |
+| TAC4 no address, code or password in the log; a failed email does not stop the change | `unit` PasswordResetServiceTest, CodeMailerTest |
+| TAC5 an existing session ends within an hour at the latest | Documented in `docs/gdpr-checklist.md` (Passwords) |

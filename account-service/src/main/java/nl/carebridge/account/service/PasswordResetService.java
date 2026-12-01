@@ -57,7 +57,7 @@ public class PasswordResetService {
 		}
 		Account account = found.get();
 		Instant now = Instant.now(clock);
-		if (verification.waitBeforeSending(account, now).isPresent()) {
+		if (tooSoon(account, now) || verification.waitForHourlyLimit(account, now).isPresent()) {
 			return;
 		}
 		String code = "%06d".formatted(random.nextInt(1_000_000));
@@ -96,6 +96,15 @@ public class PasswordResetService {
 		Account saved = accountRepository.save(account);
 		mailer.sendPasswordChangedNotice(account.getEmail());
 		return saved;
+	}
+
+	/**
+	 * One password code per minute, counted from the last password code, so a sign-up code just before does not
+	 * silently hold it back. The hourly limit is shared with every other code.
+	 */
+	private boolean tooSoon(Account account, Instant now) {
+		return account.getPasswordResetExpiresAt() != null
+				&& now.isBefore(account.getPasswordResetExpiresAt().minus(properties.codeLifetime()).plus(properties.resendInterval()));
 	}
 
 	/** Keyed with the data key, the account and its purpose, so it cannot be used as another kind of code. */

@@ -60,7 +60,7 @@ Health data is special category data (Article 9), the strictest kind. A question
 | --- | --- | --- | --- |
 | Access control (Art. 25, 32) | ✅ | Every question needs a token; patients only get their own; queue is staff only; staff need a verified email | |
 | Need-to-know inside the practice (Art. 5(1)(f)) | 🟡 | Assistant and GP roles exist | Both see all health details; the practice must confirm the assistant needs that. |
-| Passwords (Art. 32) | ✅ | BCrypt hash, password rules, lock after 5 wrong tries, same message for wrong email or password | |
+| Passwords (Art. 32) | ✅ | BCrypt hash, password rules, lock after 5 wrong tries, same message for wrong email or password. "Forgot your password?" (User story nr 12) sends a hashed, one-time code to the account's address, gives the same answer for every address, and tells the patient when the password changed | Sign-in tokens cannot be withdrawn: after a new password, a session that was already signed in elsewhere ends within one hour at the latest. |
 | Encryption (Art. 32) | ✅ | HTTPS and TLS to the database. Answers, names and emails are also encrypted by the services (AES-256-GCM), so a copy of the database does not show them. Values that are only compared are hashed (HMAC-SHA-256). | The key is a single point of failure: keep a safe copy, and plan how to change it. |
 | Secrets (Art. 32) | ✅ | Azure secrets and GitHub settings, never in git | |
 | Known vulnerabilities (Art. 32) | ✅ | Trivy gate blocks deploys, weekly scan, Dependabot, SonarQube for own code | |

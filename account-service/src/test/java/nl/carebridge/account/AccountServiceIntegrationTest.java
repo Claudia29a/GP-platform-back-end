@@ -206,7 +206,6 @@ class AccountServiceIntegrationTest {
 		mockMvc.perform(post("/accounts").contentType(MediaType.APPLICATION_JSON)
 						.content("{\"name\": \"Gus\", \"email\": \"gus@example.com\", \"password\": \"Secret12\"}"))
 				.andExpect(status().isCreated());
-		jdbc.update("UPDATE account SET last_code_sent_at = NULL WHERE email_hash = ?", protection.hash("gus@example.com"));
 		org.mockito.Mockito.clearInvocations(mailSender);
 
 		mockMvc.perform(post("/accounts/password/forgot").contentType(MediaType.APPLICATION_JSON).content("{\"email\": \"Gus@Example.com\"}"))
