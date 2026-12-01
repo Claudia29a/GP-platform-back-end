@@ -19,6 +19,8 @@ import nl.carebridge.account.dto.AccountDataResponse;
 import nl.carebridge.account.dto.AccountResponse;
 import nl.carebridge.account.dto.ChangeEmailRequest;
 import nl.carebridge.account.dto.ConfirmEmailChangeRequest;
+import nl.carebridge.account.dto.ForgotPasswordRequest;
+import nl.carebridge.account.dto.ResetPasswordRequest;
 import nl.carebridge.account.dto.LoginRequest;
 import nl.carebridge.account.dto.RegisterRequest;
 import nl.carebridge.account.dto.RenameRequest;
@@ -31,6 +33,7 @@ import nl.carebridge.account.service.ClientAddress;
 import nl.carebridge.account.service.EmailChangeService;
 import nl.carebridge.account.service.MailDomainChecker;
 import nl.carebridge.account.service.OwnTokens;
+import nl.carebridge.account.service.PasswordResetService;
 import nl.carebridge.account.service.SignUpLimiter;
 import nl.carebridge.account.service.TokenService;
 import nl.carebridge.account.service.VerificationService;
@@ -45,9 +48,11 @@ public class AccountController {
 	private final OwnTokens ownTokens;
 	private final MailDomainChecker mailDomainChecker;
 	private final EmailChangeService emailChangeService;
+	private final PasswordResetService passwordResetService;
 
 	public AccountController(AccountService accountService, TokenService tokenService, VerificationService verificationService,
-			SignUpLimiter signUpLimiter, OwnTokens ownTokens, MailDomainChecker mailDomainChecker, EmailChangeService emailChangeService) {
+			SignUpLimiter signUpLimiter, OwnTokens ownTokens, MailDomainChecker mailDomainChecker, EmailChangeService emailChangeService,
+			PasswordResetService passwordResetService) {
 		this.accountService = accountService;
 		this.tokenService = tokenService;
 		this.verificationService = verificationService;
@@ -55,6 +60,7 @@ public class AccountController {
 		this.ownTokens = ownTokens;
 		this.mailDomainChecker = mailDomainChecker;
 		this.emailChangeService = emailChangeService;
+		this.passwordResetService = passwordResetService;
 	}
 
 	/** Sign up with name, email and password; a code to confirm the address is emailed straight away. */
@@ -129,6 +135,19 @@ public class AccountController {
 	public TokenResponse confirmEmailChange(@RequestHeader(name = "Authorization", required = false) String authorization,
 			@Valid @RequestBody ConfirmEmailChangeRequest request) {
 		return token(emailChangeService.confirm(ownTokens.accountId(authorization), request.code()));
+	}
+
+	/** User story nr 12: "Forgot your password?". The same answer for every address, so nothing is revealed. */
+	@PostMapping("/accounts/password/forgot")
+	@ResponseStatus(HttpStatus.ACCEPTED)
+	public void forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
+		passwordResetService.forgot(request.email());
+	}
+
+	/** User story nr 12: the emailed code sets the new password and signs the user in. */
+	@PostMapping("/accounts/password/reset")
+	public TokenResponse resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
+		return token(passwordResetService.reset(request.email(), request.code(), request.password()));
 	}
 
 	private TokenResponse token(Account account) {

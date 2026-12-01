@@ -200,6 +200,36 @@ class AccountServiceIntegrationTest {
 		assertThat(mail.getAllValues().getLast().getTo()).containsExactly("fay@example.com");
 	}
 
+	/** User story nr 12 AC3 AC5 TAC2: the emailed code sets a new password against the real database; the old one stops working. */
+	@Test
+	void aForgottenPasswordIsReplacedWithTheEmailedCode() throws Exception {
+		mockMvc.perform(post("/accounts").contentType(MediaType.APPLICATION_JSON)
+						.content("{\"name\": \"Gus\", \"email\": \"gus@example.com\", \"password\": \"Secret12\"}"))
+				.andExpect(status().isCreated());
+		jdbc.update("UPDATE account SET last_code_sent_at = NULL WHERE email_hash = ?", protection.hash("gus@example.com"));
+		org.mockito.Mockito.clearInvocations(mailSender);
+
+		mockMvc.perform(post("/accounts/password/forgot").contentType(MediaType.APPLICATION_JSON).content("{\"email\": \"Gus@Example.com\"}"))
+				.andExpect(status().isAccepted());
+		org.mockito.ArgumentCaptor<SimpleMailMessage> mail = org.mockito.ArgumentCaptor.forClass(SimpleMailMessage.class);
+		verify(mailSender).send(mail.capture());
+		Matcher code = Pattern.compile("\\b(\\d{6})\\b").matcher(mail.getValue().getText());
+		assertThat(code.find()).isTrue();
+		assertThat(jdbc.queryForObject("SELECT password_reset_code_hash FROM account WHERE email_hash = ?", String.class,
+				protection.hash("gus@example.com"))).isNotEqualTo(code.group(1));
+
+		mockMvc.perform(post("/accounts/password/reset").contentType(MediaType.APPLICATION_JSON)
+						.content("{\"email\": \"gus@example.com\", \"code\": \"" + code.group(1) + "\", \"password\": \"NewSecret2\"}"))
+				.andExpect(status().isOk());
+
+		mockMvc.perform(post("/login").contentType(MediaType.APPLICATION_JSON)
+						.content("{\"email\": \"gus@example.com\", \"password\": \"Secret12\"}"))
+				.andExpect(status().isUnauthorized());
+		mockMvc.perform(post("/login").contentType(MediaType.APPLICATION_JSON)
+						.content("{\"email\": \"gus@example.com\", \"password\": \"NewSecret2\"}"))
+				.andExpect(status().isOk());
+	}
+
 	@Test
 	void unconfirmedAccountsOlderThanADayAreDeletedButConfirmedAndNewOnesStay() throws Exception {
 		for (String who : new String[] {"old-unconfirmed", "new-unconfirmed", "old-confirmed"}) {
