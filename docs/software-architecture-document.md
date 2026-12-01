@@ -12,7 +12,7 @@ The platform never suggests or assigns a diagnosis. The patient describes what t
 
 ### 1.1 What changed since version 2
 
-Version 2 described the plan before the first line of code. Version 3 describes CareBridge as it runs now, after twelve user stories, and records the decisions made on the way (ADR-010 to ADR-014).
+Version 2 described the plan before the first line of code. Version 3 describes CareBridge as it runs now, after thirteen user stories, and records the decisions made on the way (ADR-010 to ADR-014).
 
 | Topic | Version 2 (plan) | Version 3 (now) |
 | --- | --- | --- |
@@ -83,6 +83,7 @@ The semester delivered the processes from section 2.3 in small increments, each 
 | 10 | Book an appointment in CareBridge | A time can never be booked twice, even when two patients book at once (ADR-014) |
 | 11 | Change the email address | A sensitive change across services, proven with a code and the password |
 | 12 | Forgot password | Account recovery that reveals nothing about which addresses have an account |
+| 13 | The practice moves or cancels appointments; a reminder the day before | Scheduled work on apps that sleep, at €0 (ADR-015) |
 
 Next to the user stories, work driven by teacher feedback and GDPR made the platform safer and faster: encryption of personal data (ADR-012), privacy consent, My data with download, correction and deletion, the staff access log, automatic deletion of questions, replies and appointments 6 months after a question was sent, stricter sign-up (mail-server check, unconfirmed accounts deleted after 24 hours), the gateway secret (ADR-013), a faster first sign-in after the apps wake up (section 9.4), and secrets kept out of the repositories. `docs/acceptance-criteria.md` lists these as stories too, with an older numbering that it explains at the top.
 
@@ -118,6 +119,7 @@ CareBridge is an Angular web app, served by nginx, in front of three Spring Boot
 | ADR-012 | Encrypt personal data in every service, with its own key |
 | ADR-013 | A gateway secret instead of a private network |
 | ADR-014 | Appointments in the Messaging Service |
+| ADR-015 | Scheduled work on apps that sleep: a daily GitHub Actions job wakes the service |
 
 ### 4.3 Decisions still deferred
 
@@ -140,7 +142,7 @@ Each service matches a part of the practice process in section 2.3 and owns the 
 | Front-end (Angular + nginx) | All screens for the three roles; nginx serves the app, forwards API calls and adds the gateway secret | Nothing | `/api/…` to the Intake Service, `/api/account/…`, `/api/messaging/…` |
 | Account Service | Email and password accounts: sign-up, email verification, sign-in, signing tokens, the user's own account details | Accounts (email and name encrypted, email hash for lookups, BCrypt password hash), verification codes (hashed), sign-up counts per IP (hashed) | `POST /accounts`, `POST /accounts/verify`, `POST /accounts/verify/resend`, `POST /login`, `GET/PUT/DELETE /accounts/me`, `POST /accounts/me/email`, `POST /accounts/me/email/confirm`, `POST /accounts/password/forgot`, `POST /accounts/password/reset`, `GET /.well-known/jwks.json` |
 | Intake Service | Receives and validates questions; calculates the severity score; keeps the queue and the manual order; privacy consent; access log; My data | Questions and their answers (encrypted), queue position, privacy consent, access log | `POST/GET /intakes`, `GET /intakes/{id}`, `GET /intakes/{id}/access-log`, `GET /intakes/{id}/recipient`, `GET /queue`, `PUT /queue/order`, `/privacy-consent`, `GET/DELETE /me/data`, `PUT /me/data/name`, `PUT /me/data/email`, `GET /me/question-ids` |
-| Messaging Service | The GP's replies and the email that there is one; invitations; free times, bookings, cancellations and the list per day (ADR-014) | Replies and invitations (encrypted), appointments (patient name encrypted, account ID hashed) | `POST/GET /questions/{id}/replies`, `GET/DELETE /me/replies`, `GET /appointments/free`, `POST /replies/{id}/appointment`, `DELETE /appointments/{id}`, `GET /appointments?day=` |
+| Messaging Service | The GP's replies and the email that there is one; invitations; free times, bookings, cancellations and the list per day (ADR-014) | Replies and invitations (encrypted), appointments (patient name encrypted, account ID hashed) | `POST/GET /questions/{id}/replies`, `GET/DELETE /me/replies`, `GET /appointments/free`, `POST /replies/{id}/appointment`, `PUT/DELETE /appointments/{id}`, `GET /appointments?day=`, `PUT /me/appointments/email` |
 | Google Sign-In (external) | Login and identity for Google users | Google accounts and credentials | Standard OpenID Connect |
 | Brevo (external) | Sends the emails over SMTP | Email delivery | SMTP |
 
@@ -246,7 +248,8 @@ Each flow involves at most two services, which keeps failures easy to trace.
 1. The patient opens the "Make an appointment" link from the email or the button under the reply. If they are not signed in, they sign in first and come back to the booking page.
 2. The app asks `GET /appointments/free`. The Messaging Service calculates the free times from the opening hours in the settings (Monday to Friday, 08:00–12:00 and 13:00–17:00, 15 minutes, the next 14 days from tomorrow, Europe/Amsterdam), minus the booked times.
 3. The patient picks a time; `POST /replies/{id}/appointment` checks that the reply is an invitation, that the question belongs to this patient (asked to the Intake Service) and that the time is offered, and stores it. A unique rule in the database makes sure only one patient gets a time, even when two book at the same moment; the other gets "This time was just taken. Please choose another."
-4. The patient gets a confirmation email and can cancel until the appointment starts, which frees the time and sends another email. Staff see the time on the question and in the list of the day.
+4. The patient gets a confirmation email and can cancel until the appointment starts, which frees the time and sends another email. Staff see the time on the question and in the list of the day, and can move it to another free time or cancel it; the patient gets an email with the old and new time, or the cancellation (user story 13).
+5. The appointment keeps the patient's email address, encrypted, because the practice's changes and the reminder have no signed-in patient. About a day before, the patient gets a reminder: the Messaging Service sends it after start-up and every hour while it runs, and a daily GitHub Actions job wakes it in the evening (ADR-015).
 
 ### 7.5 The patient's own data
 
@@ -305,7 +308,7 @@ Every user story gets a BDTM risk class before it is built: damage if it fails t
 | Integration | Testcontainers with a real PostgreSQL | Migrations, encryption, unique rules and concurrency against a real database |
 | End-to-end | Playwright on the whole platform | A user's path through the real app, services, databases and emails (Mailpit) |
 
-On 1 December 2026 there are 682 automated tests: Intake Service 136, Account Service 132, Messaging Service 105, front-end 214 (unit and component) and 95 end-to-end tests. Every test states its type, and every end-to-end test is named after the acceptance criterion it proves. Coverage of new code must be at least 80% for the SonarQube quality gate.
+On 1 December 2026 there are 707 automated tests: Intake Service 136, Account Service 132, Messaging Service 121, front-end 220 (unit and component) and 98 end-to-end tests. Every test states its type, and every end-to-end test is named after the acceptance criterion it proves. Coverage of new code must be at least 80% for the SonarQube quality gate.
 
 ## 11. Open questions and next steps
 
@@ -313,5 +316,4 @@ On 1 December 2026 there are 682 automated tests: Intake Service 136, Account Se
 - ☐ Observability: logs, metrics and traces across nginx and the three services, within the free tier (teacher challenge).
 - ☐ Releasing without users noticing: zero-downtime deploys with Azure Container Apps revisions, database changes in two steps, and feature flags (teacher challenge).
 - ☐ DORA metrics: deployment frequency, lead time for changes, change failure rate and time to restore, measured from the GitHub pipelines (teacher challenge).
-- ☐ Staff cancelling or moving an appointment, and a reminder email the day before.
 - ☐ A private network and a narrower database firewall when there is budget (ADR-013).

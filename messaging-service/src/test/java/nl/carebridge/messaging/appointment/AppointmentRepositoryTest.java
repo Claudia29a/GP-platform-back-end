@@ -67,6 +67,43 @@ class AppointmentRepositoryTest {
 		assertThat(stored.toString()).doesNotContain("Anna");
 	}
 
+	/** User story nr 13 TAC2 TAC3: the stored address is encrypted, and only appointments due within a day without a reminder are found. */
+	@Test
+	void findsAppointmentsDueForAReminderAndKeepsTheAddressEncrypted() {
+		Instant soon = now.plus(10, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MINUTES);
+		UUID dueQuestion = UUID.randomUUID();
+		Appointment due = new Appointment(invitation(dueQuestion).getId(), dueQuestion, "anna", "Anna", soon, now);
+		due.setPatientEmail("anna@example.com");
+		UUID remindedQuestion = UUID.randomUUID();
+		Appointment reminded = new Appointment(invitation(remindedQuestion).getId(), remindedQuestion, "bram", "Bram", soon.plus(15, ChronoUnit.MINUTES), now);
+		reminded.setPatientEmail("bram@example.com");
+		reminded.setReminderSentAt(now);
+		UUID laterQuestion = UUID.randomUUID();
+		Appointment later = new Appointment(invitation(laterQuestion).getId(), laterQuestion, "cem", "Cem", now.plus(3, ChronoUnit.DAYS), now);
+		later.setPatientEmail("cem@example.com");
+		appointments.saveAllAndFlush(List.of(due, reminded, later));
+		entityManager.clear();
+
+		assertThat(appointments.findDueForReminder(now, now.plus(24, ChronoUnit.HOURS))).extracting(Appointment::getIntakeId)
+				.contains(dueQuestion).doesNotContain(remindedQuestion, laterQuestion);
+		Object stored = entityManager.getEntityManager().createNativeQuery("SELECT patient_email FROM appointment WHERE intake_id = :id")
+				.setParameter("id", dueQuestion).getSingleResult();
+		assertThat(stored.toString()).doesNotContain("anna");
+	}
+
+	/** User story nr 13 AC5: moving to a time someone else has is refused by the database. */
+	@Test
+	void movingToATakenTimeIsRefusedByTheDatabase() {
+		Instant taken = now.plus(7, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS);
+		UUID first = UUID.randomUUID();
+		UUID second = UUID.randomUUID();
+		appointments.saveAndFlush(new Appointment(invitation(first).getId(), first, "anna", "Anna", taken, now));
+		Appointment other = appointments.saveAndFlush(new Appointment(invitation(second).getId(), second, "bram", "Bram", taken.plus(1, ChronoUnit.HOURS), now));
+
+		other.setStartsAt(taken);
+		assertThatThrownBy(() -> appointments.saveAndFlush(other)).isInstanceOf(DataIntegrityViolationException.class);
+	}
+
 	@Test
 	void theDatabaseNeverAllowsTheSameTimeTwice() {
 		Instant start = now.plus(3, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS);
