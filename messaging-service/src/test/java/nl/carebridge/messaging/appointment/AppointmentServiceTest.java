@@ -43,6 +43,7 @@ class AppointmentServiceTest {
 	private static final Instant TUESDAY_TEN = Instant.parse("2026-12-01T09:00:00Z");
 	private static final UUID QUESTION = UUID.fromString("3f1c2a4e-0000-4000-8000-000000000001");
 	private static final CurrentUser ANNA = new CurrentUser("account-anna", "Anna de Vries", "anna@example.com", Role.PATIENT);
+	private static final CurrentUser SAM = new CurrentUser("google-sam", "Sam Bakker", "sam@example.com", Role.GP_ASSISTANT);
 	private static final Question ANNAS_QUESTION = new Question(QUESTION, "Anna de Vries", "anna@example.com", Instant.parse("2026-11-01T09:00:00Z"));
 
 	@Mock
@@ -101,6 +102,8 @@ class AppointmentServiceTest {
 		assertThat(booked.getReplyId()).isEqualTo(lastReplyId);
 		assertThat(booked.getPatientName()).isEqualTo("Anna de Vries");
 		assertThat(booked.getPatientHash()).isEqualTo(protection.hash("account-anna"));
+		assertThat(booked.getPatientEmail()).isEqualTo("anna@example.com");
+		assertThat(booked.getReminderSentAt()).as("19 hours ahead: the confirmation is the reminder").isEqualTo(NOW);
 		verify(notifier).appointmentBooked(ANNAS_QUESTION, "Tuesday 1 December 2026", "10:00");
 	}
 
@@ -192,6 +195,114 @@ class AppointmentServiceTest {
 
 		verify(appointments).findAllByStartsAtGreaterThanEqualAndStartsAtLessThanOrderByStartsAtAsc(
 				Instant.parse("2026-11-30T23:00:00Z"), Instant.parse("2026-12-01T23:00:00Z"));
+	}
+
+	/** User story nr 13 AC4: booked more than a day ahead, the reminder comes later; less than a day, the confirmation is the reminder. */
+	@Test
+	void anAppointmentBookedLessThanADayAheadNeedsNoSeparateReminder() {
+		invitationOfAnna(invitation);
+		when(appointments.saveAndFlush(any(Appointment.class))).thenAnswer(call -> call.getArgument(0));
+		assertThat(service.book(lastReplyId, Instant.parse("2026-12-03T09:00:00Z"), ANNA, "Bearer anna").getReminderSentAt()).isNull();
+
+		Clock evening = Clock.fixed(Instant.parse("2026-11-30T19:00:00Z"), ZoneId.of("Europe/Amsterdam"));
+		service = new AppointmentService(appointments, replies, intakeClient, notifier, protection,
+				new SlotCalendar(SlotCalendarTest.settings(), evening), evening);
+		invitationOfAnna(reply(true));
+
+		Appointment booked = service.book(lastReplyId, Instant.parse("2026-12-01T07:00:00Z"), ANNA, "Bearer anna");
+
+		assertThat(booked.getReminderSentAt()).isEqualTo(Instant.parse("2026-11-30T19:00:00Z"));
+	}
+
+	private Appointment annas(Instant start) {
+		Appointment appointment = new Appointment(UUID.randomUUID(), QUESTION, protection.hash("account-anna"), "Anna", start, NOW);
+		appointment.setPatientEmail("anna@example.com");
+		return appointment;
+	}
+
+	/** User story nr 13 AC2 AC3: staff cancel any appointment; the patient hears it from the stored address. */
+	@Test
+	void staffCancelAnAppointmentAndThePatientIsTold() {
+		Appointment appointment = annas(TUESDAY_TEN);
+		UUID id = UUID.randomUUID();
+		when(appointments.findById(id)).thenReturn(Optional.of(appointment));
+
+		service.cancel(id, SAM, "Bearer sam");
+
+		verify(appointments).delete(appointment);
+		verify(notifier).appointmentCancelledByPractice("anna@example.com", QUESTION, "Tuesday 1 December 2026", "10:00");
+	}
+
+	/** User story nr 13 AC1 AC3 AC4: staff move an appointment; the patient hears the old and new time and gets a new reminder. */
+	@Test
+	void staffMoveAnAppointmentToAnotherFreeTime() {
+		Appointment appointment = annas(TUESDAY_TEN);
+		appointment.setReminderSentAt(NOW);
+		UUID id = UUID.randomUUID();
+		when(appointments.findById(id)).thenReturn(Optional.of(appointment));
+		when(appointments.saveAndFlush(appointment)).thenReturn(appointment);
+		Instant wednesday = Instant.parse("2026-12-02T13:00:00Z");
+
+		Appointment moved = service.move(id, wednesday, SAM);
+
+		assertThat(moved.getStartsAt()).isEqualTo(wednesday);
+		assertThat(moved.getReminderSentAt()).isNull();
+		verify(notifier).appointmentMoved("anna@example.com", QUESTION, "Tuesday 1 December 2026", "10:00", "Wednesday 2 December 2026", "14:00");
+	}
+
+	/** User story nr 13 AC5: moving to a time just taken gives the same clear conflict, and no email. */
+	@Test
+	void movingToATimeJustTakenIsAConflict() {
+		Appointment appointment = annas(TUESDAY_TEN);
+		UUID id = UUID.randomUUID();
+		when(appointments.findById(id)).thenReturn(Optional.of(appointment));
+		when(appointments.saveAndFlush(appointment)).thenThrow(new DataIntegrityViolationException("uq_appointment_starts_at"));
+
+		assertThatThrownBy(() -> service.move(id, Instant.parse("2026-12-02T13:00:00Z"), SAM))
+				.isInstanceOfSatisfying(ResponseStatusException.class, ex -> {
+					assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+					assertThat(ex.getReason()).isEqualTo("This time was just taken. Please choose another.");
+				});
+		verify(notifier, never()).appointmentMoved(any(), any(), any(), any(), any(), any());
+	}
+
+	/** User story nr 13 AC6: only offered times, only existing appointments, only staff. */
+	@Test
+	void aMoveNeedsStaffAnExistingAppointmentAndAnOfferedTime() {
+		UUID id = UUID.randomUUID();
+		when(appointments.findById(id)).thenReturn(Optional.of(annas(TUESDAY_TEN)));
+
+		assertStatus(() -> service.move(id, Instant.parse("2026-12-05T09:00:00Z"), SAM), HttpStatus.BAD_REQUEST);
+		assertStatus(() -> service.move(id, Instant.parse("2026-12-02T13:00:00Z"), ANNA), HttpStatus.FORBIDDEN);
+		assertStatus(() -> service.move(UUID.randomUUID(), Instant.parse("2026-12-02T13:00:00Z"), SAM), HttpStatus.NOT_FOUND);
+		verify(appointments, never()).saveAndFlush(any());
+	}
+
+	/** User story nr 13 TAC2: after an email change, the patient's appointments use the new, verified address. */
+	@Test
+	void aChangedAddressGoesOnThePatientsAppointments() {
+		Appointment first = annas(TUESDAY_TEN);
+		when(appointments.findAllByPatientHash(protection.hash("account-anna"))).thenReturn(List.of(first));
+
+		service.updateMyEmail(new CurrentUser("account-anna", "Anna", "anna.new@example.org", Role.PATIENT));
+
+		assertThat(first.getPatientEmail()).isEqualTo("anna.new@example.org");
+	}
+
+	/** User story nr 13 AC4 TAC3 TAC5: one reminder per appointment; a failed one is tried again later. */
+	@Test
+	void remindersGoOutOnceAndAFailedOneIsTriedAgain() {
+		Appointment sent = annas(TUESDAY_TEN);
+		Appointment failed = annas(Instant.parse("2026-12-01T10:00:00Z"));
+		failed.setPatientEmail("bram@example.com");
+		when(appointments.findDueForReminder(NOW, NOW.plus(java.time.Duration.ofHours(24)))).thenReturn(List.of(sent, failed));
+		when(notifier.appointmentReminder("anna@example.com", QUESTION, "Tuesday 1 December 2026", "10:00")).thenReturn(true);
+		when(notifier.appointmentReminder("bram@example.com", QUESTION, "Tuesday 1 December 2026", "11:00")).thenReturn(false);
+
+		assertThat(service.sendReminders()).isEqualTo(1);
+
+		assertThat(sent.getReminderSentAt()).isEqualTo(NOW);
+		assertThat(failed.getReminderSentAt()).isNull();
 	}
 
 	private static void assertStatus(Runnable call, HttpStatus status) {

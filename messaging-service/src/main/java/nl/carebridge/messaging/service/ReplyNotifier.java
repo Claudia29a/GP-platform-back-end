@@ -77,6 +77,45 @@ public class ReplyNotifier {
 				""".formatted(day, time, siteUrl, question.id())));
 	}
 
+	/** User story nr 13 AC3: the practice moved the appointment; the old and the new time, and a link. */
+	public boolean appointmentMoved(String email, java.util.UUID questionId, String oldDay, String oldTime, String newDay, String newTime) {
+		return send(mail(email, "Your appointment has been moved", """
+				Your GP practice has moved your appointment.
+
+				It was: %s at %s.
+				It is now: %s at %s.
+
+				See or cancel it in CareBridge: %s/questions/%s
+				""".formatted(oldDay, oldTime, newDay, newTime, siteUrl, questionId)));
+	}
+
+	/** User story nr 13 AC3: the practice cancelled the appointment; the patient can choose a new time. */
+	public boolean appointmentCancelledByPractice(String email, java.util.UUID questionId, String day, String time) {
+		return send(mail(email, "The practice has cancelled your appointment", """
+				Your GP practice has cancelled your appointment on %s at %s.
+
+				Please choose a new time in CareBridge: %s/questions/%s
+				""".formatted(day, time, siteUrl, questionId)));
+	}
+
+	/** User story nr 13 AC4: the reminder, without the question or health details. */
+	public boolean appointmentReminder(String email, java.util.UUID questionId, String day, String time) {
+		return send(mail(email, "Reminder: your appointment at your GP practice", """
+				A reminder of your appointment at your GP practice: %s at %s.
+
+				Can you not come? Please cancel it in CareBridge, so someone else can have the time: %s/questions/%s
+				""".formatted(day, time, siteUrl, questionId)));
+	}
+
+	private SimpleMailMessage mail(String to, String subject, String text) {
+		SimpleMailMessage mail = new SimpleMailMessage();
+		mail.setFrom(from);
+		mail.setTo(to);
+		mail.setSubject(subject);
+		mail.setText(text);
+		return mail;
+	}
+
 	private SimpleMailMessage mail(Question question, String subject, String text) {
 		SimpleMailMessage mail = new SimpleMailMessage();
 		mail.setFrom(from);

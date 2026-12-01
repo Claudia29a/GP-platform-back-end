@@ -1,6 +1,7 @@
 package nl.carebridge.messaging.appointment;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -28,6 +29,8 @@ import nl.carebridge.messaging.service.ReplyNotifier;
 public class AppointmentService {
 
 	static final String TAKEN = "This time was just taken. Please choose another.";
+	/** User story nr 13: a reminder goes out once an appointment is less than this far away. */
+	static final Duration REMINDER_BEFORE = Duration.ofHours(24);
 
 	private final AppointmentRepository appointments;
 	private final ReplyRepository replies;
@@ -67,9 +70,13 @@ public class AppointmentService {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "This time cannot be booked. Please choose one of the free times.");
 		}
 		Appointment appointment;
+		Instant now = Instant.now(clock);
+		Appointment booking = new Appointment(replyId, invitation.getIntakeId(), protection.hash(patient.id()), question.patientName(), start, now);
+		booking.setPatientEmail(question.patientEmail());
+		// Less than a day ahead, the confirmation is the reminder.
+		booking.setReminderSentAt(soon(start, now) ? now : null);
 		try {
-			appointment = appointments.saveAndFlush(new Appointment(replyId, invitation.getIntakeId(), protection.hash(patient.id()),
-					question.patientName(), start, Instant.now(clock)));
+			appointment = appointments.saveAndFlush(booking);
 		}
 		catch (DataIntegrityViolationException taken) {
 			throw new ResponseStatusException(HttpStatus.CONFLICT, TAKEN);
@@ -78,17 +85,85 @@ public class AppointmentService {
 		return appointment;
 	}
 
-	/** Only the patient who booked, and only before the appointment starts; the time is free again straight away. */
+	/**
+	 * The patient who booked, or staff (User story nr 13), and only before the appointment starts; the time is free
+	 * again straight away.
+	 */
 	@Transactional
-	public void cancel(UUID id, CurrentUser patient, String authorization) {
-		Appointment appointment = appointments.findById(id).filter(found -> found.getPatientHash().equals(protection.hash(patient.id())))
+	public void cancel(UUID id, CurrentUser user, String authorization) {
+		Appointment appointment = appointments.findById(id)
+				.filter(found -> user.isStaff() || found.getPatientHash().equals(protection.hash(user.id())))
 				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Appointment not found."));
 		if (!appointment.getStartsAt().isAfter(Instant.now(clock))) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "This appointment has already started and can no longer be cancelled.");
 		}
 		appointments.delete(appointment);
-		intakeClient.find(appointment.getIntakeId(), authorization).ifPresent(question -> notifier.appointmentCancelled(question,
-				calendar.dayLabel(appointment.getStartsAt()), calendar.timeLabel(appointment.getStartsAt())));
+		String day = calendar.dayLabel(appointment.getStartsAt());
+		String time = calendar.timeLabel(appointment.getStartsAt());
+		if (user.isStaff()) {
+			if (appointment.getPatientEmail() != null) {
+				notifier.appointmentCancelledByPractice(appointment.getPatientEmail(), appointment.getIntakeId(), day, time);
+			}
+			return;
+		}
+		intakeClient.find(appointment.getIntakeId(), authorization).ifPresent(question -> notifier.appointmentCancelled(question, day, time));
+	}
+
+	/** User story nr 13: staff move an appointment to another free time; the patient gets an email and a new reminder. */
+	@Transactional
+	public Appointment move(UUID id, Instant start, CurrentUser staff) {
+		if (!staff.isStaff()) {
+			throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the practice can move an appointment.");
+		}
+		Appointment appointment = appointments.findById(id)
+				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Appointment not found."));
+		if (!calendar.isOffered(start)) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "This time cannot be booked. Please choose one of the free times.");
+		}
+		Instant old = appointment.getStartsAt();
+		Instant now = Instant.now(clock);
+		appointment.setStartsAt(start);
+		appointment.setReminderSentAt(soon(start, now) ? now : null);
+		Appointment moved;
+		try {
+			moved = appointments.saveAndFlush(appointment);
+		}
+		catch (DataIntegrityViolationException taken) {
+			throw new ResponseStatusException(HttpStatus.CONFLICT, TAKEN);
+		}
+		if (moved.getPatientEmail() != null) {
+			notifier.appointmentMoved(moved.getPatientEmail(), moved.getIntakeId(), calendar.dayLabel(old), calendar.timeLabel(old),
+					calendar.dayLabel(start), calendar.timeLabel(start));
+		}
+		return moved;
+	}
+
+	/** User story nr 13: after an email change, the appointments use the new, verified address from the token. */
+	@Transactional
+	public void updateMyEmail(CurrentUser patient) {
+		appointments.findAllByPatientHash(protection.hash(patient.id())).forEach(appointment -> appointment.setPatientEmail(patient.email()));
+	}
+
+	/**
+	 * User story nr 13: one reminder for every appointment that starts within a day and has none yet. A failed email
+	 * is not marked, so it is tried again on the next run. Returns how many were sent.
+	 */
+	@Transactional
+	public int sendReminders() {
+		Instant now = Instant.now(clock);
+		int sent = 0;
+		for (Appointment appointment : appointments.findDueForReminder(now, now.plus(REMINDER_BEFORE))) {
+			if (notifier.appointmentReminder(appointment.getPatientEmail(), appointment.getIntakeId(),
+					calendar.dayLabel(appointment.getStartsAt()), calendar.timeLabel(appointment.getStartsAt()))) {
+				appointment.setReminderSentAt(now);
+				sent++;
+			}
+		}
+		return sent;
+	}
+
+	private static boolean soon(Instant start, Instant now) {
+		return !start.isAfter(now.plus(REMINDER_BEFORE));
 	}
 
 	/** The practice's list of one day, in the practice's time zone. */

@@ -42,6 +42,13 @@ public class Appointment {
 	@Column(nullable = false, unique = true)
 	private Instant startsAt;
 
+	/** User story nr 13: for the practice's changes and the reminder, which have no signed-in patient. */
+	@Convert(converter = EncryptedText.class)
+	private String patientEmail;
+
+	/** User story nr 13: when the reminder went out; empty until then, and again after a move. */
+	private Instant reminderSentAt;
+
 	@Column(nullable = false)
 	private Instant createdAt;
 
@@ -79,6 +86,26 @@ public class Appointment {
 
 	public Instant getStartsAt() {
 		return startsAt;
+	}
+
+	public void setStartsAt(Instant startsAt) {
+		this.startsAt = startsAt;
+	}
+
+	public String getPatientEmail() {
+		return patientEmail;
+	}
+
+	public void setPatientEmail(String patientEmail) {
+		this.patientEmail = patientEmail;
+	}
+
+	public Instant getReminderSentAt() {
+		return reminderSentAt;
+	}
+
+	public void setReminderSentAt(Instant reminderSentAt) {
+		this.reminderSentAt = reminderSentAt;
 	}
 
 	public Instant getCreatedAt() {
