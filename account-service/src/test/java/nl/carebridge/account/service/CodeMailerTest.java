@@ -44,4 +44,34 @@ class CodeMailerTest {
 
 		assertThat(new CodeMailer(sender, "no-reply@carebridge.test").send("anna@example.com", "482913", Duration.ofMinutes(15))).isFalse();
 	}
+
+	/** User story nr 11 AC1: the code for a new address says what it is for, and nothing else. */
+	@Test
+	void sendsTheCodeForANewAddress() {
+		assertThat(new CodeMailer(sender, "CareBridge <no-reply@carebridge.test>").sendEmailChangeCode("new@example.org", "123456", java.time.Duration.ofMinutes(15))).isTrue();
+
+		org.mockito.ArgumentCaptor<org.springframework.mail.SimpleMailMessage> mail = org.mockito.ArgumentCaptor.forClass(org.springframework.mail.SimpleMailMessage.class);
+		org.mockito.Mockito.verify(sender).send(mail.capture());
+		assertThat(mail.getValue().getTo()).containsExactly("new@example.org");
+		assertThat(mail.getValue().getText()).contains("123456", "new email address", "15 minutes");
+	}
+
+	/** User story nr 11 AC5 TAC5: the old address hears about the change, without the new address or health details. */
+	@Test
+	void tellsTheOldAddressAboutTheChange() {
+		assertThat(new CodeMailer(sender, "CareBridge <no-reply@carebridge.test>").sendEmailChangedNotice("old@example.com")).isTrue();
+
+		org.mockito.ArgumentCaptor<org.springframework.mail.SimpleMailMessage> mail = org.mockito.ArgumentCaptor.forClass(org.springframework.mail.SimpleMailMessage.class);
+		org.mockito.Mockito.verify(sender).send(mail.capture());
+		assertThat(mail.getValue().getTo()).containsExactly("old@example.com");
+		assertThat(mail.getValue().getSubject()).isEqualTo("Your CareBridge email address was changed");
+		assertThat(mail.getValue().getText()).contains("If you did not do this").doesNotContain("@example.org");
+	}
+
+	@Test
+	void aFailedNoticeIsReportedWithoutStoppingAnything() {
+		org.mockito.Mockito.doThrow(new org.springframework.mail.MailSendException("down")).when(sender).send(org.mockito.ArgumentMatchers.any(org.springframework.mail.SimpleMailMessage.class));
+
+		assertThat(new CodeMailer(sender, "CareBridge <no-reply@carebridge.test>").sendEmailChangedNotice("old@example.com")).isFalse();
+	}
 }

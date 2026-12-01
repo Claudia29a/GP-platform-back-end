@@ -154,6 +154,52 @@ class AccountServiceIntegrationTest {
 		assertThat(repository.findByEmailHash(protection.hash("dana@example.com"))).isEmpty();
 	}
 
+	/**
+	 * User story nr 11 AC2 AC3 AC5 TAC1 TAC2: the code goes to the new address, the old address keeps working until
+	 * the code is typed, and afterwards the account is found and signs in only by the new address, stored encrypted.
+	 */
+	@Test
+	void changingTheEmailAddressWorksOnlyWithTheCodeFromTheNewAddress() throws Exception {
+		mockMvc.perform(post("/accounts").contentType(MediaType.APPLICATION_JSON)
+						.content("{\"name\": \"Fay\", \"email\": \"fay@example.com\", \"password\": \"Secret12\"}"))
+				.andExpect(status().isCreated());
+		// Verified, and the sign-up code is more than a minute old, so a new code may be sent.
+		jdbc.update("UPDATE account SET email_verified = true, last_code_sent_at = NULL WHERE email_hash = ?", protection.hash("fay@example.com"));
+		String token = JsonPath.read(mockMvc.perform(post("/login").contentType(MediaType.APPLICATION_JSON)
+						.content("{\"email\": \"fay@example.com\", \"password\": \"Secret12\"}"))
+				.andReturn().getResponse().getContentAsString(), "$.token");
+		org.mockito.Mockito.clearInvocations(mailSender);
+
+		mockMvc.perform(post("/accounts/me/email").header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
+						.content("{\"email\": \"Fay.New@Example.com\", \"password\": \"Secret12\"}"))
+				.andExpect(status().isAccepted());
+		org.mockito.ArgumentCaptor<SimpleMailMessage> mail = org.mockito.ArgumentCaptor.forClass(SimpleMailMessage.class);
+		verify(mailSender).send(mail.capture());
+		assertThat(mail.getValue().getTo()).containsExactly("fay.new@example.com");
+		Matcher code = Pattern.compile("\\b(\\d{6})\\b").matcher(mail.getValue().getText());
+		assertThat(code.find()).isTrue();
+		// Nothing changed yet: the old address still signs in.
+		mockMvc.perform(post("/login").contentType(MediaType.APPLICATION_JSON)
+						.content("{\"email\": \"fay@example.com\", \"password\": \"Secret12\"}"))
+				.andExpect(status().isOk());
+
+		String changed = JsonPath.read(mockMvc.perform(post("/accounts/me/email/confirm").header("Authorization", "Bearer " + token)
+						.contentType(MediaType.APPLICATION_JSON).content("{\"code\": \"" + code.group(1) + "\"}"))
+				.andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.token");
+
+		assertThat(com.nimbusds.jwt.SignedJWT.parse(changed).getJWTClaimsSet().getStringClaim("email")).isEqualTo("fay.new@example.com");
+		mockMvc.perform(post("/login").contentType(MediaType.APPLICATION_JSON)
+						.content("{\"email\": \"fay@example.com\", \"password\": \"Secret12\"}"))
+				.andExpect(status().isUnauthorized());
+		mockMvc.perform(post("/login").contentType(MediaType.APPLICATION_JSON)
+						.content("{\"email\": \"fay.new@example.com\", \"password\": \"Secret12\"}"))
+				.andExpect(status().isOk());
+		String stored = jdbc.queryForObject("SELECT email FROM account WHERE email_hash = ?", String.class, protection.hash("fay.new@example.com"));
+		assertThat(stored).doesNotContain("fay");
+		org.mockito.Mockito.verify(mailSender, org.mockito.Mockito.times(2)).send(mail.capture());
+		assertThat(mail.getAllValues().getLast().getTo()).containsExactly("fay@example.com");
+	}
+
 	@Test
 	void unconfirmedAccountsOlderThanADayAreDeletedButConfirmedAndNewOnesStay() throws Exception {
 		for (String who : new String[] {"old-unconfirmed", "new-unconfirmed", "old-confirmed"}) {
