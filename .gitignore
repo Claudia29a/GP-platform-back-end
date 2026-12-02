@@ -25,3 +25,6 @@ replay_pid*
 
 # Local settings with personal data (staff e-mails); never commit
 .env
+
+# Python test cache (scripts/test_dora.py)
+__pycache__/
