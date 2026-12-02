@@ -1,0 +1,26 @@
+# User story nr 17: the rule for database changes, on every pull request. Safe changes (adding) pass; risky changes
+# (removing, renaming, changing columns, rewriting data) only pass when the pull request has the label
+# maintenance-release, and then the deploy waits for approval and shows the maintenance page.
+name: migration-check
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  migrations:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Test the rule itself
+        run: python3 -m unittest scripts/test_check_migrations.py
+      - name: Check the database changes of this pull request
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          MAINTENANCE: ${{ contains(github.event.pull_request.labels.*.name, 'maintenance-release') && '--maintenance' || '' }}
+        run: python3 scripts/check_migrations.py "$BASE" $MAINTENANCE | tee -a "$GITHUB_STEP_SUMMARY"; exit "${PIPESTATUS[0]}"

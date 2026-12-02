@@ -26,6 +26,7 @@ The same records are kept in both repositories (`docs/adr/`); a change to a deci
 | [ADR-014](0014-appointments-in-the-messaging-service.md) | Appointments in the Messaging Service | Accepted (23 November 2026); supersedes the Appointment Service of ADR-004 |
 | [ADR-015](0015-scheduled-work-on-apps-that-sleep.md) | Scheduled work on apps that sleep | Accepted (1 December 2026) |
 | [ADR-016](0016-observability-through-structured-logs.md) | Observability through structured logs in Log Analytics | Accepted (2 December 2026) |
+| [ADR-017](0017-releasing-without-users-noticing.md) | Releasing without users noticing | Accepted (2 December 2026) |
 
 ## Template
 

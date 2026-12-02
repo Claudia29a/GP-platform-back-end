@@ -75,3 +75,5 @@ These do not change between environments:
 **Keep a safe copy of the production keys.** Without its key, the data in that database can never be read again, and changing a key needs a migration. The first start with a key converts existing data, so the key has to be set before the new version is deployed.
 
 **Observability (User story nr 15, ADR-016):** every service writes structured JSON logs (`LOG_FORMAT`, default `ecs`) and its request metrics every `METRICS_INTERVAL` (default `PT1M`); spans are written to the log too. The Log Analytics workspace has a daily limit of 0.15 GB, set in Azure, so it stays within the free 5 GB a month. See `docs/observability.md`.
+
+**Releases (User story nr 17, ADR-017):** `MAINTENANCE_MODE` on the front-end (default `off`) shows the maintenance page; only an approved maintenance release switches it on. The front-end image's build argument `PREVIOUS_IMAGE` (the live release, set by the pipeline) carries the previous page files. GitHub: the label `maintenance-release` and the environment `maintenance-window` (approval). See `docs/releases.md`.
