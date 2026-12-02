@@ -15,12 +15,14 @@ on:
       - '.github/workflows/messaging-service.yml'
       - '.github/workflows/e2e.yml'
       - '.github/workflows/cve-scan.yml'
+      - 'scripts/deploy_app.py'
   pull_request:
     paths:
       - 'messaging-service/**'
       - '.github/workflows/messaging-service.yml'
       - '.github/workflows/e2e.yml'
       - '.github/workflows/cve-scan.yml'
+      - 'scripts/deploy_app.py'
   workflow_dispatch:
 
 env:
