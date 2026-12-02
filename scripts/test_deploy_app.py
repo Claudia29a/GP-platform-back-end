@@ -37,6 +37,18 @@ class TemplateTest(unittest.TestCase):
         self.assertEqual(TEMPLATE["containers"][0]["image"], "ghcr.io/x/intake:old")
         self.assertNotIn("probes", TEMPLATE["containers"][0])
 
+    def test_read_only_fields_that_azure_shows_are_not_sent_back(self):
+        """Azure's GET returns fields (like imageType) that its update refuses with 400 Bad Request."""
+        shown = dict(TEMPLATE, customMetricsSettings=None, revisionSuffix="",
+                     containers=[dict(TEMPLATE["containers"][0], imageType="ContainerImage")])
+
+        new = deploy_app.template(shown, "ghcr.io/x/intake:new", deploy_app.probes("service"))
+
+        self.assertNotIn("imageType", new["containers"][0])
+        self.assertNotIn("customMetricsSettings", new)
+        self.assertNotIn("revisionSuffix", new)
+        self.assertEqual(new["containers"][0]["env"], TEMPLATE["containers"][0]["env"])
+
     def test_the_front_end_is_probed_on_its_own_health_page(self):
         paths = {probe["httpGet"]["path"] for probe in deploy_app.probes("frontend")}
 
