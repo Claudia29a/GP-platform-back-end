@@ -65,8 +65,22 @@ class ObservabilityIntegrationTest {
 	}
 
 	private static void waitFor(CapturedOutput output, String text) throws InterruptedException {
-		for (int i = 0; i < 100 && linesWith(output, text).isEmpty(); i++) {
-			Thread.sleep(100);
+		eventually(() -> assertThat(linesWith(output, text)).isNotEmpty());
+	}
+
+	/** Spans and metrics are written in the background, in batches: retry a check for up to 30 seconds. */
+	private static void eventually(Runnable check) throws InterruptedException {
+		for (int i = 0; ; i++) {
+			try {
+				check.run();
+				return;
+			}
+			catch (AssertionError notYet) {
+				if (i >= 300) {
+					throw notYet;
+				}
+				Thread.sleep(100);
+			}
 		}
 	}
 
@@ -79,10 +93,10 @@ class ObservabilityIntegrationTest {
 		waitFor(output, "\"event\":\"span\"");
 		waitFor(output, "\"event\":\"metric\"");
 
-		List<String> spans = linesWith(output, "\"event\":\"span\"");
-		assertThat(spans).anySatisfy(line -> assertThat(line)
+		eventually(() -> assertThat(linesWith(output, "\"event\":\"span\"")).anySatisfy(line -> assertThat(line)
 				.startsWith("{").contains("\"@timestamp\"", "\"name\":\"intake-service\"", "\"uri\":\"/queue\"", "\"status\":\"200\"", "\"kind\":\"SERVER\"")
-				.containsPattern("\"traceId\":\"[0-9a-f]{32}\""));
+				.containsPattern("\"traceId\":\"[0-9a-f]{32}\"")));
+		List<String> spans = linesWith(output, "\"event\":\"span\"");
 		assertThat(spans).noneMatch(line -> line.contains("/actuator") || line.contains("security filterchain") || line.contains("metricsReporter"));
 		assertThat(linesWith(output, "\"event\":\"metric\"")).anySatisfy(line -> assertThat(line)
 				.contains("\"metric\":\"http.server.requests\"", "\"uri\":\"/queue\"", "\"count\":1"));
