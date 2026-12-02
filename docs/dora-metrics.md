@@ -9,7 +9,7 @@ hand under Actions) shows the report on its run page; `scripts/dora.py` calculat
 | Deployment frequency (throughput) | The number of deployments over a period | Successful `deploy` jobs of runs on main, per service |
 | Change lead time (throughput) | From a commit in version control to deployed in production | For every commit of the pull request behind a deployment: deploy finished minus commit time; the median |
 | Failed deployment recovery time (throughput) | Time to recover from a deployment that needs immediate intervention | From the failed deployment to the `hotfix` deployment that repaired it |
-| Change fail rate (instability) | Share of deployments that need immediate intervention, such as a rollback or hotfix | Deployments whose next deployment of that service came from a pull request labelled `hotfix` |
+| Change fail rate (instability) | Share of deployments that need immediate intervention, such as a rollback or hotfix | Deployments whose smoke test failed right after the deploy (user story nr 16), or whose next deployment of that service came from a pull request labelled `hotfix` |
 | Deployment rework rate (instability) | Share of deployments that are unplanned, because of an incident in production | Deployments from a pull request labelled `hotfix` |
 
 **Label `hotfix`:** a pull request that repairs something that went wrong in production gets the label `hotfix` (it exists in

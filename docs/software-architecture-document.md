@@ -12,7 +12,7 @@ The platform never suggests or assigns a diagnosis. The patient describes what t
 
 ### 1.1 What changed since version 2
 
-Version 2 described the plan before the first line of code. Version 3 describes CareBridge as it runs now, after fifteen user stories, and records the decisions made on the way (ADR-010 to ADR-014).
+Version 2 described the plan before the first line of code. Version 3 describes CareBridge as it runs now, after sixteen user stories, and records the decisions made on the way (ADR-010 to ADR-014).
 
 | Topic | Version 2 (plan) | Version 3 (now) |
 | --- | --- | --- |
@@ -86,6 +86,7 @@ The semester delivered the processes from section 2.3 in small increments, each 
 | 13 | The practice moves or cancels appointments; a reminder the day before | Scheduled work on apps that sleep, at €0 (ADR-015) |
 | 14 | DORA metrics | The delivery process is measured, per service, from the pipelines |
 | 15 | Observability: logs, metrics and traces | One request can be followed through all services, at €0 and without slower starts (ADR-016) |
+| 16 | Tests in production | Every deploy is checked on the live site, and a patient journey runs there every day, read-only |
 
 Next to the user stories, work driven by teacher feedback and GDPR made the platform safer and faster: encryption of personal data (ADR-012), privacy consent, My data with download, correction and deletion, the staff access log, automatic deletion of questions, replies and appointments 6 months after a question was sent, stricter sign-up (mail-server check, unconfirmed accounts deleted after 24 hours), the gateway secret (ADR-013), a faster first sign-in after the apps wake up (section 9.4), and secrets kept out of the repositories. `docs/acceptance-criteria.md` lists these as stories too, with an older numbering that it explains at the top.
 
@@ -132,7 +133,7 @@ CareBridge is an Angular web app, served by nginx, in front of three Spring Boot
 | Container orchestration (Kubernetes) | The managed container platform limits scaling or roll-out | Three small services run fine on Azure Container Apps |
 | A private network and a fixed outbound IP | There is budget | Both cost money; the gateway secret covers the services for now (ADR-013) |
 | Live queue updates with WebSockets | Polling every 30 seconds is not fresh enough | Polling is enough for one practice |
-| Zero-downtime releases and tests in production | Next increments (teacher challenge, section 11) | Researched next |
+| Zero-downtime releases | Next increment (teacher challenge, section 11) | Researched next |
 
 Decisions deferred in version 2 that are now taken: the email provider (ADR-011), the API gateway (nginx with a secret, ADR-013), live queue updates (polling every 30 seconds), and load testing (a local test created 4,200 accounts at about 72 per second without errors).
 
@@ -316,12 +317,13 @@ Every user story gets a BDTM risk class before it is built: damage if it fails t
 | API | Spring MockMvc | An endpoint, its validation and who may call it |
 | Integration | Testcontainers with a real PostgreSQL | Migrations, encryption, unique rules and concurrency against a real database |
 | End-to-end | Playwright on the whole platform | A user's path through the real app, services, databases and emails (Mailpit) |
+| Production (read-only) | A Python smoke test after every deploy; a daily Playwright journey as the smoke-test patient | The live site works with the real Azure settings and secrets (user story 16, `docs/tests-in-production.md`) |
 
 On 1 December 2026 there are 707 automated tests: Intake Service 136, Account Service 132, Messaging Service 121, front-end 220 (unit and component) and 98 end-to-end tests. Every test states its type, and every end-to-end test is named after the acceptance criterion it proves. Coverage of new code must be at least 80% for the SonarQube quality gate.
 
 ## 11. Open questions and next steps
 
-- ☐ Tests in production: which checks can safely run against the live site after a deploy (teacher challenge).
+- ☑ Tests in production: a read-only smoke test after every deploy and a daily synthetic patient journey (user story 16).
 - ☑ Observability: logs, metrics and traces across the three services, within the free tier (user story 15, ADR-016).
 - ☐ Releasing without users noticing: zero-downtime deploys with Azure Container Apps revisions, database changes in two steps, and feature flags (teacher challenge).
 - ☑ DORA metrics: the five metrics, measured weekly per service from the GitHub pipelines (user story 14).

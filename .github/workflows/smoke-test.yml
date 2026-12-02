@@ -1,0 +1,28 @@
+# User story nr 16: read-only checks against the live site right after a deploy. Called by every deploy job (the
+# service workflows here and frontend.yml in the front-end repository), or run by hand under Actions.
+name: smoke-test
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke-test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Claudia29a/GP-platform-back-end
+          sparse-checkout: scripts
+      - name: Test the smoke test itself
+        run: python3 -m unittest scripts/test_smoke_test.py
+      - name: Check the live site (read-only)
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+          ACCOUNT_URL: ${{ vars.ACCOUNT_URL }}
+          INTAKE_URL: ${{ vars.INTAKE_URL }}
+          MESSAGING_URL: ${{ vars.MESSAGING_URL }}
+        run: python3 scripts/smoke_test.py | tee -a "$GITHUB_STEP_SUMMARY"

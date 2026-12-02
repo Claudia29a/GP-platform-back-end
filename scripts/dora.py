@@ -42,6 +42,7 @@ class Deployment:
     sha: str
     commit_times: list = field(default_factory=list)
     hotfix: bool = False
+    smoke_failed: bool = False  # user story nr 16: the smoke test right after the deploy failed
 
 
 @dataclass
@@ -72,9 +73,10 @@ def metrics(deploys: list, stopped: list, days: int, end: datetime) -> Result:
     failed = 0
     recoveries = []
     for previous, current in zip(ordered, ordered[1:]):
-        if current.hotfix and start <= current.finished <= end:
+        broken = current.hotfix or previous.smoke_failed
+        if broken and start <= current.finished <= end:
             recoveries.append(current.finished - previous.finished)
-        if current.hotfix and start <= previous.finished <= end:
+        if broken and start <= previous.finished <= end:
             failed += 1
     lead_times = [d.finished - commit for d in in_period for commit in d.commit_times]
     count = len(in_period)
@@ -110,6 +112,7 @@ def deployment_from(service: str, run: dict, jobs: list, pull: dict | None, comm
         sha=run["head_sha"],
         commit_times=[parse_time(c["commit"]["committer"]["date"]) for c in own_commits],
         hotfix=bool(pull) and any(label.get("name") == HOTFIX_LABEL for label in pull.get("labels", [])),
+        smoke_failed=any(j.get("name", "").startswith("smoke-test") and j.get("conclusion") == "failure" for j in jobs),
     )
 
 
@@ -163,9 +166,9 @@ def report(periods: dict, end: datetime) -> str:
             )
         lines.append("")
     lines += [
-        "**How to read this:** a deployment is a successful `deploy` job on main. A deployment counts as failed when the next",
-        f"deployment of that service came from a pull request labelled `{HOTFIX_LABEL}`; that pull request is the rework, and the",
-        "time between the two is the recovery time. \"Stopped before production\" are runs on main that failed before deploying",
+        "**How to read this:** a deployment is a successful `deploy` job on main. A deployment counts as failed when its smoke",
+        f"test failed, or when the next deployment of that service came from a pull request labelled `{HOTFIX_LABEL}` (that pull",
+        "request is the rework); the time until the next deployment is the recovery time. \"Stopped before production\" are runs on main that failed before deploying",
         "(they never reached users, so they are not failed deployments); \"Needed a re-run\" deployed only after running again.",
     ]
     return "\n".join(lines)
