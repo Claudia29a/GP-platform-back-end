@@ -40,10 +40,16 @@ def probes(kind: str) -> list:
     ]
 
 
+# The fields Azure's update accepts (api-version below). Its GET also shows read-only ones, such as `imageType`,
+# that the update refuses with 400 Bad Request, so only these are sent back.
+TEMPLATE_FIELDS = {"containers", "initContainers", "scale", "volumes", "serviceBinds", "terminationGracePeriodSeconds"}
+CONTAINER_FIELDS = {"name", "image", "env", "resources", "probes", "command", "args", "volumeMounts"}
+
+
 def template(current: dict, image: str, new_probes: list | None) -> dict:
     """A copy of the app's template with only the image (and the probes) changed; settings and secrets stay."""
-    updated = copy.deepcopy(current)
-    updated.pop("revisionSuffix", None)
+    updated = {k: v for k, v in copy.deepcopy(current).items() if k in TEMPLATE_FIELDS and v is not None}
+    updated["containers"] = [{k: v for k, v in c.items() if k in CONTAINER_FIELDS and v is not None} for c in updated["containers"]]
     container = updated["containers"][0]
     container["image"] = image
     if new_probes is not None:
@@ -93,7 +99,7 @@ def set_maintenance(group: str, on: bool, site_url: str) -> None:
 
 def deploy(app: str, group: str, image: str, kind: str) -> None:
     current = json.loads(az("containerapp", "show", "-n", app, "-g", group, "-o", "json"))
-    url = f"https://management.azure.com{current['id']}?api-version=2024-03-01"
+    url = f"https://management.azure.com{current['id']}?api-version=2025-01-01"
     try:
         body = {"properties": {"template": template(current["properties"]["template"], image, probes(kind))}}
         az("rest", "--method", "patch", "--url", url, "--body", json.dumps(body), "-o", "none")
