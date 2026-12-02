@@ -373,3 +373,18 @@ after the Application Insights agent was measured to make cold starts three time
 | TAC1 only listed fields leave the service; no URLs, SQL, users or addresses | `unit` LogSpanExporterTest, MetricsReporterTest · `integration` ObservabilityIntegrationTest (Account and Messaging: the address never appears) |
 | TAC2 health checks, security steps and the metrics report are not traced | `integration` ObservabilityIntegrationTest |
 | TAC3 no start-up cost and €0: start-up measured with half a CPU, daily limit on the workspace | `manual` Intake Service 6.7–8.1 s with tracing against 7.5–8.1 s before; Log Analytics daily limit 0.15 GB |
+
+## User story nr 16: tests in production
+
+Risk class B (BDTM): a wrong or missing check means a fault is found later (damage medium); the checks are simple
+(chance medium). A test that wrote data in production would do real harm, so every check is read-only. How it works:
+`docs/tests-in-production.md`.
+
+| Criterion | Proof |
+| --- | --- |
+| AC1 after every deploy, read-only checks of the live site: front-end and security headers, health, gateway secret, sign-in required | `unit` test_smoke_test.py · `manual` run against the live site, all 10 checks passed · `.github/workflows/smoke-test.yml`, called by every deploy |
+| AC2 a failing smoke test fails the run and counts as a failed deployment in the DORA report | `unit` test_dora.py (SmokeTestTest) · `unit` test_smoke_test.py (RunTest) |
+| AC3 a daily read-only journey of a patient on the live site, with the time of the first sign-in | `e2e-production` User story nr 16 AC3 · `manual` run against the live site: passed, first sign-in 0.9 s with the apps awake |
+| AC4 when the apps are stopped by hand, the journey says so and passes | `manual` front-end stopped: the journey was skipped with that message |
+| TAC1 nothing is created, changed, booked or emailed; the checks only read | `unit` test_smoke_test.py (the checks are GET only) · review of synthetic-journey.prod.ts |
+| TAC2 the smoke-test account's address and password are GitHub secrets, never in the code | `.github/workflows/synthetic-journey.yml` |

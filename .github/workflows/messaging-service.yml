@@ -111,3 +111,8 @@ jobs:
           az containerapp update -n "$CONTAINER_APP" -g "$RESOURCE_GROUP" \
             --image "$IMAGE:${{ github.sha }}" -o none
           echo "Deployed $IMAGE:${{ github.sha }}"
+
+  # User story nr 16: read-only checks against the live site, right after the deploy.
+  smoke-test:
+    needs: deploy
+    uses: ./.github/workflows/smoke-test.yml

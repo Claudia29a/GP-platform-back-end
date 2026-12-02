@@ -17,8 +17,9 @@ def at(days_ago: float, hours: float = 0) -> datetime:
     return END - timedelta(days=days_ago, hours=hours)
 
 
-def deployment(service="intake-service", finished=None, commits=(), hotfix=False, sha="abc"):
-    return dora.Deployment(service=service, finished=finished or at(1), sha=sha, commit_times=list(commits), hotfix=hotfix)
+def deployment(service="intake-service", finished=None, commits=(), hotfix=False, sha="abc", smoke_failed=False):
+    return dora.Deployment(service=service, finished=finished or at(1), sha=sha, commit_times=list(commits), hotfix=hotfix,
+                           smoke_failed=smoke_failed)
 
 
 class DeploymentFrequencyTest(unittest.TestCase):
@@ -94,6 +95,25 @@ class InstabilityTest(unittest.TestCase):
         self.assertEqual(result.deployments, 1)
         self.assertAlmostEqual(result.rework_rate, 1.0)
         self.assertEqual(result.median_recovery_time, timedelta(days=2))
+
+
+class SmokeTestTest(unittest.TestCase):
+    """[unit] User story nr 16: a deployment whose smoke test failed is a failed deployment; the next deployment recovers it."""
+
+    def test_a_failed_smoke_test_counts_as_a_failed_deployment_until_the_next_deployment(self):
+        deploys = [deployment(finished=at(5), smoke_failed=True), deployment(finished=at(5) + timedelta(minutes=40)), deployment(finished=at(1))]
+
+        result = dora.metrics(deploys, [], days=30, end=END)
+
+        self.assertAlmostEqual(result.change_fail_rate, 1 / 3)
+        self.assertEqual(result.median_recovery_time, timedelta(minutes=40))
+
+    def test_the_smoke_test_job_of_the_run_is_read(self):
+        jobs = [FromGitHubTest.DEPLOY, {"name": "smoke-test / smoke-test", "conclusion": "failure"}]
+
+        found = dora.deployment_from("intake-service", FromGitHubTest.RUN, jobs, None, FromGitHubTest.COMMITS)
+
+        self.assertTrue(found.smoke_failed)
 
 
 class StoppedBeforeProductionTest(unittest.TestCase):
