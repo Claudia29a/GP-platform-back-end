@@ -342,3 +342,16 @@ wakes it (ADR-015).
 | TAC3 the reminder job at start-up and every hour; only appointments within a day without a reminder | `unit` AppointmentServiceTest · `integration` AppointmentRepositoryTest |
 | TAC4 a daily GitHub Actions job wakes the service | `.github/workflows/wake-for-reminders.yml`, ADR-015 |
 | TAC5 a failed email keeps the change; a failed reminder is tried again | `unit` AppointmentServiceTest |
+
+## User story nr 14: DORA metrics
+
+Risk class C (BDTM): a wrong report affects no patient and no data; damage low, chance medium. So: unit tests on the
+calculations and a manual check of one deployment against GitHub (the Messaging Service release of user story 13:
+three commits, deployed 2.8 to 2.9 hours later). How it is measured: `docs/dora-metrics.md`.
+
+| Criterion | Proof |
+| --- | --- |
+| AC1 the five DORA metrics per service, for the last 30 and 90 days | `unit` test_dora.py (DeploymentFrequencyTest, ChangeLeadTimeTest, InstabilityTest) · `manual` check against GitHub |
+| AC2 runs that stopped before production or needed a re-run are counted apart, not as failed deployments | `unit` test_dora.py (StoppedBeforeProductionTest, FromGitHubTest) |
+| AC3 a weekly report on the workflow's run page, and on request | `.github/workflows/dora-metrics.yml` · `unit` test_dora.py (ReportTest) |
+| TAC1 repairs are recognised by the `hotfix` label on the pull request | `unit` test_dora.py (InstabilityTest, FromGitHubTest) |

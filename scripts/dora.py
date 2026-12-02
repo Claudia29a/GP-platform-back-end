@@ -1,0 +1,245 @@
+"""
+User story nr 14: CareBridge's DORA software delivery metrics, measured from GitHub (https://dora.dev/guides/dora-metrics/).
+
+Per service, as DORA advises, for the last 30 and 90 days:
+- Deployment frequency: successful `deploy` jobs of runs on main.
+- Change lead time: for every commit of the pull request behind a deployment, from the commit to the end of the deploy.
+- Change fail rate: deployments whose next deployment of the same service came from a pull request labelled `hotfix`.
+- Deployment rework rate: deployments that came from a pull request labelled `hotfix`.
+- Failed deployment recovery time: from the failed deployment to the hotfix deployment.
+Also, outside DORA: runs on main that stopped before production, and runs that needed a re-run.
+
+Run locally:  GITHUB_TOKEN=$(gh auth token) python3 scripts/dora.py
+The weekly workflow `dora-metrics.yml` runs it and shows the report on the run page.
+"""
+
+import argparse
+import json
+import os
+import statistics
+import sys
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+
+OWNER = os.environ.get("GITHUB_REPOSITORY_OWNER", "Claudia29a")
+# (repository, workflow file, service name): one row per deployable part of CareBridge.
+SERVICES = [
+    (f"{OWNER}/GP-platform-back-end", "account-service.yml", "account-service"),
+    (f"{OWNER}/GP-platform-back-end", "intake-service.yml", "intake-service"),
+    (f"{OWNER}/GP-platform-back-end", "messaging-service.yml", "messaging-service"),
+    (f"{OWNER}/GP-platform-front-end", "frontend.yml", "frontend"),
+]
+DEPLOY_JOB = "deploy"
+HOTFIX_LABEL = "hotfix"
+
+
+@dataclass
+class Deployment:
+    service: str
+    finished: datetime
+    sha: str
+    commit_times: list = field(default_factory=list)
+    hotfix: bool = False
+
+
+@dataclass
+class Stopped:
+    service: str
+    at: datetime
+    reason: str  # "failed": never reached production; "re-run": reached it only after running again
+
+
+@dataclass
+class Result:
+    deployments: int
+    per_week: float
+    median_lead_time: timedelta | None
+    change_fail_rate: float | None
+    rework_rate: float | None
+    median_recovery_time: timedelta | None
+    stopped: int
+    re_runs: int
+
+
+def metrics(deploys: list, stopped: list, days: int, end: datetime) -> Result:
+    """The DORA metrics of one service over the `days` before `end`. `deploys` may reach back further, so a
+    deployment just before the period can still be matched with its hotfix."""
+    start = end - timedelta(days=days)
+    ordered = sorted(deploys, key=lambda d: d.finished)
+    in_period = [d for d in ordered if start <= d.finished <= end]
+    failed = 0
+    recoveries = []
+    for previous, current in zip(ordered, ordered[1:]):
+        if current.hotfix and start <= current.finished <= end:
+            recoveries.append(current.finished - previous.finished)
+        if current.hotfix and start <= previous.finished <= end:
+            failed += 1
+    lead_times = [d.finished - commit for d in in_period for commit in d.commit_times]
+    count = len(in_period)
+    return Result(
+        deployments=count,
+        per_week=count / (days / 7),
+        median_lead_time=statistics.median(lead_times) if lead_times else None,
+        change_fail_rate=failed / count if count else None,
+        rework_rate=sum(d.hotfix for d in in_period) / count if count else None,
+        median_recovery_time=statistics.median(recoveries) if recoveries else None,
+        stopped=sum(1 for s in stopped if s.reason == "failed" and start <= s.at <= end),
+        re_runs=sum(1 for s in stopped if s.reason == "re-run" and start <= s.at <= end),
+    )
+
+
+def parse_time(text: str) -> datetime:
+    return datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+
+def deploy_job(jobs: list) -> dict | None:
+    return next((job for job in jobs if job.get("name") == DEPLOY_JOB), None)
+
+
+def deployment_from(service: str, run: dict, jobs: list, pull: dict | None, commits: list) -> Deployment | None:
+    """A run on main is a deployment when its deploy job succeeded. Merge commits are left out of the lead time."""
+    job = deploy_job(jobs)
+    if not job or job.get("conclusion") != "success":
+        return None
+    own_commits = [c for c in commits if len(c.get("parents", [])) <= 1]
+    return Deployment(
+        service=service,
+        finished=parse_time(job["completed_at"]),
+        sha=run["head_sha"],
+        commit_times=[parse_time(c["commit"]["committer"]["date"]) for c in own_commits],
+        hotfix=bool(pull) and any(label.get("name") == HOTFIX_LABEL for label in pull.get("labels", [])),
+    )
+
+
+def stopped_from(service: str, run: dict, jobs: list) -> Stopped | None:
+    """A run on main that never deployed, or that deployed only after a re-run."""
+    job = deploy_job(jobs)
+    deployed = bool(job) and job.get("conclusion") == "success"
+    when = parse_time(run["updated_at"])
+    if not deployed and run.get("conclusion") in ("failure", "timed_out", "cancelled"):
+        return Stopped(service=service, at=when, reason="failed")
+    if deployed and run.get("run_attempt", 1) > 1:
+        return Stopped(service=service, at=when, reason="re-run")
+    return None
+
+
+def duration(value: timedelta | None) -> str:
+    if value is None:
+        return "n/a"
+    minutes = value.total_seconds() / 60
+    if minutes < 60:
+        return f"{round(minutes)} min"
+    if minutes < 48 * 60:
+        return f"{minutes / 60:.1f} h"
+    return f"{minutes / 1440:.1f} days"
+
+
+def percent(value: float | None) -> str:
+    return "n/a" if value is None else f"{value:.0%}"
+
+
+def report(periods: dict, end: datetime) -> str:
+    """Markdown for the workflow's run page: one table per period, one row per service."""
+    lines = [
+        "# DORA metrics for CareBridge",
+        "",
+        f"Measured on {end:%d %B %Y, %H:%M} UTC from the GitHub pipelines, per service (https://dora.dev/guides/dora-metrics/).",
+        "",
+    ]
+    for days, per_service in periods.items():
+        lines += [
+            f"## Last {days} days",
+            "",
+            "| Service | Deployments | Per week | Median change lead time | Change fail rate | Deployment rework rate "
+            "| Median failed deployment recovery time | Stopped before production | Needed a re-run |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        ]
+        for service, r in per_service.items():
+            lines.append(
+                f"| {service} | {r.deployments} | {r.per_week:.1f} | {duration(r.median_lead_time)} | {percent(r.change_fail_rate)} "
+                f"| {percent(r.rework_rate)} | {duration(r.median_recovery_time)} | {r.stopped} | {r.re_runs} |"
+            )
+        lines.append("")
+    lines += [
+        "**How to read this:** a deployment is a successful `deploy` job on main. A deployment counts as failed when the next",
+        f"deployment of that service came from a pull request labelled `{HOTFIX_LABEL}`; that pull request is the rework, and the",
+        "time between the two is the recovery time. \"Stopped before production\" are runs on main that failed before deploying",
+        "(they never reached users, so they are not failed deployments); \"Needed a re-run\" deployed only after running again.",
+    ]
+    return "\n".join(lines)
+
+
+class GitHub:
+    """A small, read-only client for the public GitHub API."""
+
+    def __init__(self, token: str | None):
+        self.token = token
+
+    def get(self, path: str, **params) -> dict | list:
+        url = f"https://api.github.com{path}"
+        if params:
+            url += "?" + urllib.parse.urlencode(params)
+        request = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"})
+        if self.token:
+            request.add_header("Authorization", f"Bearer {self.token}")
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return json.load(response)
+
+    def runs(self, repo: str, workflow: str, since: datetime) -> list:
+        found, page = [], 1
+        while True:
+            batch = self.get(f"/repos/{repo}/actions/workflows/{workflow}/runs", branch="main", event="push", status="completed",
+                             created=f">={since:%Y-%m-%d}", per_page=100, page=page)["workflow_runs"]
+            found += batch
+            if len(batch) < 100:
+                return found
+            page += 1
+
+    def jobs(self, repo: str, run_id: int) -> list:
+        return self.get(f"/repos/{repo}/actions/runs/{run_id}/jobs", per_page=100)["jobs"]
+
+    def pull_and_commits(self, repo: str, sha: str) -> tuple:
+        pulls = self.get(f"/repos/{repo}/commits/{sha}/pulls")
+        pull = next((p for p in pulls if p.get("merge_commit_sha") == sha), pulls[0] if pulls else None)
+        if pull:
+            return pull, self.get(f"/repos/{repo}/pulls/{pull['number']}/commits", per_page=100)
+        return None, [self.get(f"/repos/{repo}/commits/{sha}")]
+
+
+def collect(github: GitHub, since: datetime) -> tuple:
+    deploys, stopped = {}, {}
+    for repo, workflow, service in SERVICES:
+        deploys[service], stopped[service] = [], []
+        for run in github.runs(repo, workflow, since):
+            jobs = github.jobs(repo, run["id"])
+            job = deploy_job(jobs)
+            if job and job.get("conclusion") == "success":
+                pull, commits = github.pull_and_commits(repo, run["head_sha"])
+                deploys[service].append(deployment_from(service, run, jobs, pull, commits))
+            if (halt := stopped_from(service, run, jobs)) is not None:
+                stopped[service].append(halt)
+    return deploys, stopped
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="CareBridge's DORA metrics from GitHub.")
+    parser.add_argument("--days", type=int, action="append", help="period in days (default: 30 and 90)")
+    parser.add_argument("--json", help="also write the numbers to this file")
+    args = parser.parse_args()
+    periods = args.days or [30, 90]
+    end = datetime.now(timezone.utc)
+    # A month extra, so a failed deployment just before the period still finds its hotfix.
+    deploys, stopped = collect(GitHub(os.environ.get("GITHUB_TOKEN")), end - timedelta(days=max(periods) + 30))
+    results = {days: {s: metrics(deploys[s], stopped[s], days, end) for s in deploys} for days in periods}
+    print(report(results, end))
+    if args.json:
+        with open(args.json, "w", encoding="utf-8") as file:
+            json.dump({str(days): {s: {k: str(v) for k, v in vars(r).items()} for s, r in per.items()} for days, per in results.items()},
+                      file, indent=2)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
