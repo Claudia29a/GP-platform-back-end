@@ -388,3 +388,20 @@ Risk class B (BDTM): a wrong or missing check means a fault is found later (dama
 | AC4 when the apps are stopped by hand, the journey says so and passes | `manual` front-end stopped: the journey was skipped with that message |
 | TAC1 nothing is created, changed, booked or emailed; the checks only read | `unit` test_smoke_test.py (the checks are GET only) · review of synthetic-journey.prod.ts |
 | TAC2 the smoke-test account's address and password are GitHub secrets, never in the code | `.github/workflows/synthetic-journey.yml` |
+
+## User story nr 17: releasing without users noticing
+
+Risk class A (BDTM): a release that breaks an open session, or a database change that breaks the running version,
+hits patients and GPs directly (damage high); releases happen several times a week (chance medium). How it works:
+`docs/releases.md`, ADR-017.
+
+| Criterion | Proof |
+| --- | --- |
+| AC1 someone using CareBridge in an open tab notices nothing during a release | `e2e-production` release watch: before the fix the page never appeared after the release; after it, 43 rounds and nothing noticed (local) |
+| AC2 they get the new version when they reload or open CareBridge again | `index.html` not cached (nginx); release watch |
+| AC3 traffic moves to a new version only when it is ready | `unit` test_deploy_app.py (probes) · the deploy of this story |
+| AC4 safe database changes go out in a normal release; risky ones only as an approved maintenance release with the maintenance page | `unit` test_check_migrations.py · `migration-check.yml` · `manual` maintenance page on and off locally |
+| TAC1 the front-end image carries only the previous release's page files | Dockerfile (release-files.txt) · `manual` release B held its 24 files plus 7 of release A |
+| TAC2 only reads are retried, at most twice, and only after a connection gap | `unit` retry.interceptor.spec |
+| TAC3 an applied migration is never changed | `unit` test_check_migrations.py |
+| TAC4 the maintenance page keeps /healthz healthy and is off by default | `manual` locally: 503 with the page, /healthz 200 |

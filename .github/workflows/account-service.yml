@@ -64,9 +64,40 @@ jobs:
     with:
       service: account-service
 
-  deploy:
-    needs: [build-and-test, e2e, cve-scan]
+  # User story nr 17: a release with risky database changes (pull request label maintenance-release) waits for the
+  # developer's approval and shows the maintenance page while it deploys. Normal releases go straight through.
+  release-type:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      maintenance: ${{ steps.label.outputs.maintenance }}
+    steps:
+      - id: label
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          maintenance=$(gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/pulls" -q '[.[].labels[].name] | index("maintenance-release") != null')
+          echo "maintenance=${maintenance:-false}" >> "$GITHUB_OUTPUT"
+          echo "Maintenance release: ${maintenance:-false}"
+
+  approve-maintenance:
+    needs: release-type
+    if: needs.release-type.outputs.maintenance == 'true'
+    runs-on: ubuntu-24.04
+    environment: maintenance-window
+    steps:
+      - run: echo "Maintenance release approved; the maintenance page will be on while it deploys."
+
+  deploy:
+    needs: [build-and-test, e2e, cve-scan, release-type, approve-maintenance]
+    if: >-
+      always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      && needs.build-and-test.result == 'success' && needs.e2e.result == 'success' && needs.cve-scan.result == 'success'
+      && needs.release-type.result == 'success'
+      && (needs.approve-maintenance.result == 'success' || needs.approve-maintenance.result == 'skipped')
     runs-on: ubuntu-latest
     environment: production
     permissions:
@@ -102,15 +133,20 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       - name: Deploy to Azure Container Apps
+        # User story nr 17: the new image with health probes, so traffic only moves once the new version is ready;
+        # for a maintenance release the maintenance page is on while it deploys.
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SITE_URL: ${{ vars.SITE_URL }}
+          HEALTH_URL: ${{ vars.ACCOUNT_URL }}/actuator/health/readiness
         run: |
           az extension add --name containerapp --upgrade --allow-preview true --only-show-errors
           if ! az containerapp show -n "$CONTAINER_APP" -g "$RESOURCE_GROUP" -o none 2>/dev/null; then
             echo "::notice::Container app $CONTAINER_APP does not exist yet; image pushed, deploy skipped."
             exit 0
           fi
-          az containerapp update -n "$CONTAINER_APP" -g "$RESOURCE_GROUP" \
-            --image "$IMAGE:${{ github.sha }}" -o none
-          echo "Deployed $IMAGE:${{ github.sha }}"
+          python3 scripts/deploy_app.py --app "$CONTAINER_APP" --kind service --image "$IMAGE:${{ github.sha }}" \
+            --group "$RESOURCE_GROUP" --health-url "$HEALTH_URL" --maintenance-from-commit "${{ github.sha }}"
 
   # User story nr 16: read-only checks against the live site, right after the deploy.
   smoke-test:

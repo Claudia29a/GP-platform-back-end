@@ -12,7 +12,7 @@ The platform never suggests or assigns a diagnosis. The patient describes what t
 
 ### 1.1 What changed since version 2
 
-Version 2 described the plan before the first line of code. Version 3 describes CareBridge as it runs now, after sixteen user stories, and records the decisions made on the way (ADR-010 to ADR-014).
+Version 2 described the plan before the first line of code. Version 3 describes CareBridge as it runs now, after seventeen user stories, and records the decisions made on the way (ADR-010 to ADR-014).
 
 | Topic | Version 2 (plan) | Version 3 (now) |
 | --- | --- | --- |
@@ -87,6 +87,7 @@ The semester delivered the processes from section 2.3 in small increments, each 
 | 14 | DORA metrics | The delivery process is measured, per service, from the pipelines |
 | 15 | Observability: logs, metrics and traces | One request can be followed through all services, at €0 and without slower starts (ADR-016) |
 | 16 | Tests in production | Every deploy is checked on the live site, and a patient journey runs there every day, read-only |
+| 17 | Releasing without users noticing | Open sessions keep working through a release; risky database changes only in an approved maintenance window (ADR-017) |
 
 Next to the user stories, work driven by teacher feedback and GDPR made the platform safer and faster: encryption of personal data (ADR-012), privacy consent, My data with download, correction and deletion, the staff access log, automatic deletion of questions, replies and appointments 6 months after a question was sent, stricter sign-up (mail-server check, unconfirmed accounts deleted after 24 hours), the gateway secret (ADR-013), a faster first sign-in after the apps wake up (section 9.4), and secrets kept out of the repositories. `docs/acceptance-criteria.md` lists these as stories too, with an older numbering that it explains at the top.
 
@@ -124,6 +125,7 @@ CareBridge is an Angular web app, served by nginx, in front of three Spring Boot
 | ADR-014 | Appointments in the Messaging Service |
 | ADR-015 | Scheduled work on apps that sleep: a daily GitHub Actions job wakes the service |
 | ADR-016 | Observability through structured logs in Log Analytics |
+| ADR-017 | Releasing without users noticing |
 
 ### 4.3 Decisions still deferred
 
@@ -133,7 +135,7 @@ CareBridge is an Angular web app, served by nginx, in front of three Spring Boot
 | Container orchestration (Kubernetes) | The managed container platform limits scaling or roll-out | Three small services run fine on Azure Container Apps |
 | A private network and a fixed outbound IP | There is budget | Both cost money; the gateway secret covers the services for now (ADR-013) |
 | Live queue updates with WebSockets | Polling every 30 seconds is not fresh enough | Polling is enough for one practice |
-| Zero-downtime releases | Next increment (teacher challenge, section 11) | Researched next |
+| Blue-green releases with an instant rollback | The environment allows multiple revisions | Not testable on the Express environment yet; health probes and the other measures cover a normal release (ADR-017) |
 
 Decisions deferred in version 2 that are now taken: the email provider (ADR-011), the API gateway (nginx with a secret, ADR-013), live queue updates (polling every 30 seconds), and load testing (a local test created 4,200 accounts at about 72 per second without errors).
 
@@ -292,7 +294,8 @@ Each service connects with its own database user, which only has rights on its o
 1. **On a pull request:** GitHub Actions builds and tests only what changed (each service, or the front-end), runs the SonarQube Cloud analysis with its quality gate, builds the images and scans them for vulnerabilities, starts the whole platform and runs the end-to-end tests in a real browser. Every test report is attached to the run.
 2. **On a merge to main:** the same checks run again; if they pass, the images are pushed to GitHub Container Registry, tagged with the commit hash, and the matching container apps on Azure are updated.
 3. Build steps reuse a cache, so a pull request takes about 8 minutes of work instead of 22.
-4. Every Monday, a workflow measures the five DORA metrics per service from these pipelines and shows them on its run page (user story 14, `docs/dora-metrics.md`). A pull request that repairs production gets the label `hotfix`, so failed deployments and their recovery are counted.
+4. Releases go unnoticed (user story 17, ADR-017): every deploy sets health probes so traffic only moves to a ready version, the front-end keeps the previous release's page files for open tabs, and a pull-request check only lets risky database changes through as an approved maintenance release with a maintenance page (`docs/releases.md`).
+5. Every Monday, a workflow measures the five DORA metrics per service from these pipelines and shows them on its run page (user story 14, `docs/dora-metrics.md`). A pull request that repairs production gets the label `hotfix`, so failed deployments and their recovery are counted.
 
 ### 9.3 Settings
 
@@ -325,6 +328,6 @@ On 1 December 2026 there are 707 automated tests: Intake Service 136, Account Se
 
 - ☑ Tests in production: a read-only smoke test after every deploy and a daily synthetic patient journey (user story 16).
 - ☑ Observability: logs, metrics and traces across the three services, within the free tier (user story 15, ADR-016).
-- ☐ Releasing without users noticing: zero-downtime deploys with Azure Container Apps revisions, database changes in two steps, and feature flags (teacher challenge).
+- ☑ Releasing without users noticing: health probes, the previous release's page files, retries for reads, the rule for database changes and a maintenance page for risky ones (user story 17, ADR-017).
 - ☑ DORA metrics: the five metrics, measured weekly per service from the GitHub pipelines (user story 14).
 - ☐ A private network and a narrower database firewall when there is budget (ADR-013).

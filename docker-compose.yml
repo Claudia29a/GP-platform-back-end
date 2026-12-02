@@ -156,6 +156,8 @@ services:
   frontend:
     build: ../GP-platform-front-end
     environment:
+      # User story nr 17: on only to try the maintenance page (MAINTENANCE_MODE=on docker compose up -d frontend).
+      MAINTENANCE_MODE: ${MAINTENANCE_MODE:-off}
       API_URL: http://intake-service:8080
       ACCOUNT_API_URL: http://account-service:8080
       MESSAGING_API_URL: http://messaging-service:8080
