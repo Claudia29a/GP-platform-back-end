@@ -28,7 +28,7 @@ Health data is special category data (Article 9), the strictest kind. A question
 | Failed sign-ins, lock time, created time | Account database, readable | Locking after wrong passwords | Until the account is deleted; unconfirmed accounts after 24 hours |
 | Appointment: time, patient name and email (**encrypted**), patient ID (**hashed**), when the reminder went out | Messaging database | Booking, the practice's changes and the reminder the day before (User stories nr 10 and 13) | Deleted with the reply: with the account, or 6 months after the question was sent |
 | Staff email addresses | Azure settings, local `.env`; never in git | Deciding who has a staff role | Until removed by hand |
-| IP addresses, requested URLs | Container logs in Azure Log Analytics | Finding faults | 30 days |
+| Structured logs, spans and request metrics: route template, method, status, duration, trace ID; never URLs, SQL, users or health data (User story nr 15) | Container logs in Azure Log Analytics, daily limit 0.15 GB | Finding faults and slow requests | 30 days |
 | Sign-in token | Browser `sessionStorage` | Staying signed in | Until the tab closes |
 | Database backups (copies of all the above) | Azure, Sweden Central | Recovery | 7 days |
 

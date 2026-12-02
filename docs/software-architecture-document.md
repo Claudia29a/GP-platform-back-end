@@ -12,7 +12,7 @@ The platform never suggests or assigns a diagnosis. The patient describes what t
 
 ### 1.1 What changed since version 2
 
-Version 2 described the plan before the first line of code. Version 3 describes CareBridge as it runs now, after fourteen user stories, and records the decisions made on the way (ADR-010 to ADR-014).
+Version 2 described the plan before the first line of code. Version 3 describes CareBridge as it runs now, after fifteen user stories, and records the decisions made on the way (ADR-010 to ADR-014).
 
 | Topic | Version 2 (plan) | Version 3 (now) |
 | --- | --- | --- |
@@ -85,6 +85,7 @@ The semester delivered the processes from section 2.3 in small increments, each 
 | 12 | Forgot password | Account recovery that reveals nothing about which addresses have an account |
 | 13 | The practice moves or cancels appointments; a reminder the day before | Scheduled work on apps that sleep, at €0 (ADR-015) |
 | 14 | DORA metrics | The delivery process is measured, per service, from the pipelines |
+| 15 | Observability: logs, metrics and traces | One request can be followed through all services, at €0 and without slower starts (ADR-016) |
 
 Next to the user stories, work driven by teacher feedback and GDPR made the platform safer and faster: encryption of personal data (ADR-012), privacy consent, My data with download, correction and deletion, the staff access log, automatic deletion of questions, replies and appointments 6 months after a question was sent, stricter sign-up (mail-server check, unconfirmed accounts deleted after 24 hours), the gateway secret (ADR-013), a faster first sign-in after the apps wake up (section 9.4), and secrets kept out of the repositories. `docs/acceptance-criteria.md` lists these as stories too, with an older numbering that it explains at the top.
 
@@ -121,6 +122,7 @@ CareBridge is an Angular web app, served by nginx, in front of three Spring Boot
 | ADR-013 | A gateway secret instead of a private network |
 | ADR-014 | Appointments in the Messaging Service |
 | ADR-015 | Scheduled work on apps that sleep: a daily GitHub Actions job wakes the service |
+| ADR-016 | Observability through structured logs in Log Analytics |
 
 ### 4.3 Decisions still deferred
 
@@ -130,7 +132,7 @@ CareBridge is an Angular web app, served by nginx, in front of three Spring Boot
 | Container orchestration (Kubernetes) | The managed container platform limits scaling or roll-out | Three small services run fine on Azure Container Apps |
 | A private network and a fixed outbound IP | There is budget | Both cost money; the gateway secret covers the services for now (ADR-013) |
 | Live queue updates with WebSockets | Polling every 30 seconds is not fresh enough | Polling is enough for one practice |
-| Observability (logs, metrics, traces) and zero-downtime releases | Next increment (teacher challenge, section 11) | Researched next, together with tests in production and DORA metrics |
+| Zero-downtime releases and tests in production | Next increments (teacher challenge, section 11) | Researched next |
 
 Decisions deferred in version 2 that are now taken: the email provider (ADR-011), the API gateway (nginx with a secret, ADR-013), live queue updates (polling every 30 seconds), and load testing (a local test created 4,200 accounts at about 72 per second without errors).
 
@@ -269,6 +271,7 @@ Each flow involves at most two services, which keeps failures easy to trace.
 - **Browser.** A Content Security Policy only allows CareBridge's own scripts; Google's script loads only after "Continue with Google". Text typed by users is always escaped.
 - **GDPR.** Consent before the first question, a privacy page (GDPR Article 13), My data with download, correction and deletion, the staff access log, and deletion after 6 months. Patients can also change their email address (user story 11). The open point, narrowing the database firewall, which is not possible at €0, is in `docs/gdpr-checklist.md`.
 - **Secrets.** Keys, passwords and the gateway secret are secrets in GitHub and Azure, never in the repositories; the data keys are backed up outside Azure.
+- **Observability without personal data.** Logs, spans and metrics are structured log lines in Log Analytics with only listed fields: route templates, methods, statuses and durations, never URLs, SQL, users or health data (ADR-016).
 - **Dependencies.** Every image is scanned for known vulnerabilities (Trivy) on every pull request and every week; Dependabot proposes updates.
 
 ## 9. Deployment
@@ -298,6 +301,10 @@ Every environment-specific value is a setting, not code: database connections, d
 
 Because the apps scale to zero, the first user after a quiet period waits for them to start. The images include a class-data-sharing archive made during the Docker build, and the services use the quick compiler and a small garbage collector. Opening the sign-in page already wakes the services. On Azure, the first sign-in after a start went from 26.8 to 5.6 seconds.
 
+### 9.5 Observability
+
+Each service writes structured JSON logs with the trace ID of the request, a log line for every finished span, and its request metrics every minute, all into the Log Analytics workspace the platform already uses (user story 15, ADR-016). A trace follows a request from service to service through the `traceparent` header. The Azure Workbook *CareBridge observability* shows requests, errors, slow routes, CareBridge's own events, the slowest requests, one chosen trace step by step and its log lines. A daily limit of 0.15 GB keeps the workspace within the free 5 GB a month. Built into the services instead of the Application Insights agent, because the agent made cold starts three times slower (`docs/observability.md`).
+
 ## 10. Testing
 
 Every user story gets a BDTM risk class before it is built: damage if it fails times the chance that it fails, each high, medium or low. Class A stories are tested thoroughly, class B average and class C lightly. The tests are written first.
@@ -315,7 +322,7 @@ On 1 December 2026 there are 707 automated tests: Intake Service 136, Account Se
 ## 11. Open questions and next steps
 
 - ☐ Tests in production: which checks can safely run against the live site after a deploy (teacher challenge).
-- ☐ Observability: logs, metrics and traces across nginx and the three services, within the free tier (teacher challenge).
+- ☑ Observability: logs, metrics and traces across the three services, within the free tier (user story 15, ADR-016).
 - ☐ Releasing without users noticing: zero-downtime deploys with Azure Container Apps revisions, database changes in two steps, and feature flags (teacher challenge).
 - ☑ DORA metrics: the five metrics, measured weekly per service from the GitHub pipelines (user story 14).
 - ☐ A private network and a narrower database firewall when there is budget (ADR-013).

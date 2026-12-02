@@ -73,3 +73,5 @@ These do not change between environments:
 `INTAKE_DATA_KEY` and `ACCOUNT_DATA_KEY` encrypt and hash the personal data in each database. Each environment has its own keys, made with `openssl rand -base64 32`.
 
 **Keep a safe copy of the production keys.** Without its key, the data in that database can never be read again, and changing a key needs a migration. The first start with a key converts existing data, so the key has to be set before the new version is deployed.
+
+**Observability (User story nr 15, ADR-016):** every service writes structured JSON logs (`LOG_FORMAT`, default `ecs`) and its request metrics every `METRICS_INTERVAL` (default `PT1M`); spans are written to the log too. The Log Analytics workspace has a daily limit of 0.15 GB, set in Azure, so it stays within the free 5 GB a month. See `docs/observability.md`.

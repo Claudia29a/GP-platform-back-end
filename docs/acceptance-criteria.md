@@ -355,3 +355,21 @@ three commits, deployed 2.8 to 2.9 hours later). How it is measured: `docs/dora-
 | AC2 runs that stopped before production or needed a re-run are counted apart, not as failed deployments | `unit` test_dora.py (StoppedBeforeProductionTest, FromGitHubTest) |
 | AC3 a weekly report on the workflow's run page, and on request | `.github/workflows/dora-metrics.yml` · `unit` test_dora.py (ReportTest) |
 | TAC1 repairs are recognised by the `hotfix` label on the pull request | `unit` test_dora.py (InstabilityTest, FromGitHubTest) |
+
+## User story nr 15: observability (logs, metrics and traces)
+
+Risk class A (BDTM): telemetry that leaks personal data would do high damage (own rule: privacy is always A); chance
+low to medium, because the fields are listed and tested. Built into the services, all in Log Analytics (ADR-016),
+after the Application Insights agent was measured to make cold starts three times slower. How to use it:
+`docs/observability.md`.
+
+| Criterion | Proof |
+| --- | --- |
+| AC1 structured JSON logs with the trace ID of the request | `integration` ObservabilityIntegrationTest (all three services) |
+| AC2 every request is traced; a span line per step, with trace ID, parent and duration | `integration` ObservabilityIntegrationTest · `unit` LogSpanExporterTest |
+| AC3 one request can be followed from the Messaging Service into the Intake Service | `integration` ObservabilityIntegrationTest (Messaging: the `traceparent` header and the client span) |
+| AC4 request metrics every minute per route and result; CareBridge's own events from them | `unit` MetricsReporterTest · `integration` ObservabilityIntegrationTest · workbook *CareBridge events* |
+| AC5 a dashboard with the three pillars | `observability/carebridge-workbook.json`, deployed; every query checked against the workspace |
+| TAC1 only listed fields leave the service; no URLs, SQL, users or addresses | `unit` LogSpanExporterTest, MetricsReporterTest · `integration` ObservabilityIntegrationTest (Account and Messaging: the address never appears) |
+| TAC2 health checks, security steps and the metrics report are not traced | `integration` ObservabilityIntegrationTest |
+| TAC3 no start-up cost and €0: start-up measured with half a CPU, daily limit on the workspace | `manual` Intake Service 6.7–8.1 s with tracing against 7.5–8.1 s before; Log Analytics daily limit 0.15 GB |
