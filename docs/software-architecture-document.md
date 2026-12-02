@@ -12,7 +12,7 @@ The platform never suggests or assigns a diagnosis. The patient describes what t
 
 ### 1.1 What changed since version 2
 
-Version 2 described the plan before the first line of code. Version 3 describes CareBridge as it runs now, after thirteen user stories, and records the decisions made on the way (ADR-010 to ADR-014).
+Version 2 described the plan before the first line of code. Version 3 describes CareBridge as it runs now, after fourteen user stories, and records the decisions made on the way (ADR-010 to ADR-014).
 
 | Topic | Version 2 (plan) | Version 3 (now) |
 | --- | --- | --- |
@@ -84,6 +84,7 @@ The semester delivered the processes from section 2.3 in small increments, each 
 | 11 | Change the email address | A sensitive change across services, proven with a code and the password |
 | 12 | Forgot password | Account recovery that reveals nothing about which addresses have an account |
 | 13 | The practice moves or cancels appointments; a reminder the day before | Scheduled work on apps that sleep, at €0 (ADR-015) |
+| 14 | DORA metrics | The delivery process is measured, per service, from the pipelines |
 
 Next to the user stories, work driven by teacher feedback and GDPR made the platform safer and faster: encryption of personal data (ADR-012), privacy consent, My data with download, correction and deletion, the staff access log, automatic deletion of questions, replies and appointments 6 months after a question was sent, stricter sign-up (mail-server check, unconfirmed accounts deleted after 24 hours), the gateway secret (ADR-013), a faster first sign-in after the apps wake up (section 9.4), and secrets kept out of the repositories. `docs/acceptance-criteria.md` lists these as stories too, with an older numbering that it explains at the top.
 
@@ -287,6 +288,7 @@ Each service connects with its own database user, which only has rights on its o
 1. **On a pull request:** GitHub Actions builds and tests only what changed (each service, or the front-end), runs the SonarQube Cloud analysis with its quality gate, builds the images and scans them for vulnerabilities, starts the whole platform and runs the end-to-end tests in a real browser. Every test report is attached to the run.
 2. **On a merge to main:** the same checks run again; if they pass, the images are pushed to GitHub Container Registry, tagged with the commit hash, and the matching container apps on Azure are updated.
 3. Build steps reuse a cache, so a pull request takes about 8 minutes of work instead of 22.
+4. Every Monday, a workflow measures the five DORA metrics per service from these pipelines and shows them on its run page (user story 14, `docs/dora-metrics.md`). A pull request that repairs production gets the label `hotfix`, so failed deployments and their recovery are counted.
 
 ### 9.3 Settings
 
@@ -315,5 +317,5 @@ On 1 December 2026 there are 707 automated tests: Intake Service 136, Account Se
 - ☐ Tests in production: which checks can safely run against the live site after a deploy (teacher challenge).
 - ☐ Observability: logs, metrics and traces across nginx and the three services, within the free tier (teacher challenge).
 - ☐ Releasing without users noticing: zero-downtime deploys with Azure Container Apps revisions, database changes in two steps, and feature flags (teacher challenge).
-- ☐ DORA metrics: deployment frequency, lead time for changes, change failure rate and time to restore, measured from the GitHub pipelines (teacher challenge).
+- ☑ DORA metrics: the five metrics, measured weekly per service from the GitHub pipelines (user story 14).
 - ☐ A private network and a narrower database firewall when there is budget (ADR-013).

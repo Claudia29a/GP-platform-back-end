@@ -1,0 +1,29 @@
+# User story nr 14: CareBridge's DORA software delivery metrics, every Monday and on request. The report appears on
+# the run page (job summary); the numbers are attached as an artifact. Reads both public repositories, changes nothing.
+name: dora-metrics
+
+on:
+  schedule:
+    - cron: '0 7 * * 1'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Test the calculations
+        run: python3 -m unittest scripts/test_dora.py -v
+      - name: Measure the last 30 and 90 days
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/dora.py --json dora-metrics.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dora-metrics
+          path: dora-metrics.json

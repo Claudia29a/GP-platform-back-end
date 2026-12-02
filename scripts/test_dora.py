@@ -1,0 +1,162 @@
+"""[unit] User story nr 14: the DORA calculations, without GitHub. Run: python -m unittest scripts/test_dora.py"""
+
+import sys
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+
+import dora  # noqa: E402  (the module sits next to this test)
+
+UTC = timezone.utc
+END = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
+
+
+def at(days_ago: float, hours: float = 0) -> datetime:
+    return END - timedelta(days=days_ago, hours=hours)
+
+
+def deployment(service="intake-service", finished=None, commits=(), hotfix=False, sha="abc"):
+    return dora.Deployment(service=service, finished=finished or at(1), sha=sha, commit_times=list(commits), hotfix=hotfix)
+
+
+class DeploymentFrequencyTest(unittest.TestCase):
+    """[unit] Deployment frequency: successful deployments to production in the period."""
+
+    def test_counts_the_deployments_in_the_period_and_per_week(self):
+        deploys = [deployment(finished=at(d)) for d in (1, 5, 10, 20)] + [deployment(finished=at(40))]
+
+        result = dora.metrics(deploys, [], days=28, end=END)
+
+        self.assertEqual(result.deployments, 4)
+        self.assertAlmostEqual(result.per_week, 1.0)
+
+    def test_no_deployments_gives_no_numbers_instead_of_zeros(self):
+        result = dora.metrics([], [], days=30, end=END)
+
+        self.assertEqual(result.deployments, 0)
+        self.assertIsNone(result.median_lead_time)
+        self.assertIsNone(result.change_fail_rate)
+        self.assertIsNone(result.rework_rate)
+
+
+class ChangeLeadTimeTest(unittest.TestCase):
+    """[unit] Change lead time: from each commit to the deployment that brought it to production."""
+
+    def test_takes_the_median_over_every_commit(self):
+        deploys = [
+            deployment(finished=at(1), commits=[at(1, 2), at(1, 4)]),
+            deployment(finished=at(3), commits=[at(3, 30)]),
+        ]
+
+        result = dora.metrics(deploys, [], days=30, end=END)
+
+        self.assertEqual(result.median_lead_time, timedelta(hours=4))
+
+    def test_formats_durations_for_people(self):
+        self.assertEqual(dora.duration(timedelta(minutes=42)), "42 min")
+        self.assertEqual(dora.duration(timedelta(hours=5, minutes=30)), "5.5 h")
+        self.assertEqual(dora.duration(timedelta(days=3, hours=12)), "3.5 days")
+        self.assertEqual(dora.duration(None), "n/a")
+
+
+class InstabilityTest(unittest.TestCase):
+    """[unit] Change fail rate, deployment rework rate and failed deployment recovery time, from `hotfix` pull requests."""
+
+    def test_a_deployment_followed_by_a_hotfix_failed_and_the_hotfix_is_rework(self):
+        deploys = [
+            deployment(finished=at(10), sha="ok"),
+            deployment(finished=at(5), sha="broken"),
+            deployment(finished=at(5) + timedelta(hours=3), sha="fix", hotfix=True),
+            deployment(finished=at(1), sha="next"),
+        ]
+
+        result = dora.metrics(deploys, [], days=30, end=END)
+
+        self.assertAlmostEqual(result.change_fail_rate, 0.25)
+        self.assertAlmostEqual(result.rework_rate, 0.25)
+        self.assertEqual(result.median_recovery_time, timedelta(hours=3))
+
+    def test_each_service_is_judged_by_its_own_next_deployment(self):
+        deploys = [
+            deployment(service="intake-service", finished=at(5)),
+            deployment(service="messaging-service", finished=at(4), hotfix=True),
+        ]
+
+        self.assertEqual(dora.metrics([d for d in deploys if d.service == "intake-service"], [], days=30, end=END).change_fail_rate, 0)
+
+    def test_a_failure_just_before_the_period_still_finds_its_hotfix(self):
+        deploys = [deployment(finished=at(31), sha="broken"), deployment(finished=at(29), sha="fix", hotfix=True)]
+
+        result = dora.metrics(deploys, [], days=30, end=END)
+
+        self.assertEqual(result.deployments, 1)
+        self.assertAlmostEqual(result.rework_rate, 1.0)
+        self.assertEqual(result.median_recovery_time, timedelta(days=2))
+
+
+class StoppedBeforeProductionTest(unittest.TestCase):
+    """[unit] Runs on main that never reached production are counted, but are not failed deployments."""
+
+    def test_counts_stopped_runs_and_re_runs_in_the_period(self):
+        stopped = [
+            dora.Stopped(service="intake-service", at=at(2), reason="failed"),
+            dora.Stopped(service="intake-service", at=at(3), reason="re-run"),
+            dora.Stopped(service="intake-service", at=at(60), reason="failed"),
+        ]
+
+        result = dora.metrics([deployment()], stopped, days=30, end=END)
+
+        self.assertEqual(result.stopped, 1)
+        self.assertEqual(result.re_runs, 1)
+        self.assertEqual(result.change_fail_rate, 0)
+
+
+class FromGitHubTest(unittest.TestCase):
+    """[unit] Turning GitHub's runs, jobs and pull requests into deployments."""
+
+    RUN = {"id": 1, "head_sha": "merge-sha", "conclusion": "success", "run_attempt": 1, "updated_at": "2026-12-01T10:30:00Z"}
+    DEPLOY = {"name": "deploy", "conclusion": "success", "completed_at": "2026-12-01T10:20:00Z"}
+    PULL = {"number": 32, "merge_commit_sha": "merge-sha", "labels": [{"name": "hotfix"}]}
+    COMMITS = [
+        {"sha": "a", "parents": [{}], "commit": {"committer": {"date": "2026-12-01T08:20:00Z"}}},
+        {"sha": "m", "parents": [{}, {}], "commit": {"committer": {"date": "2026-12-01T09:00:00Z"}}},
+    ]
+
+    def test_a_successful_deploy_job_is_a_deployment_with_its_pull_requests_commits(self):
+        found = dora.deployment_from("messaging-service", self.RUN, [self.DEPLOY], self.PULL, self.COMMITS)
+
+        self.assertEqual(found.finished, datetime(2026, 12, 1, 10, 20, tzinfo=UTC))
+        self.assertEqual(found.commit_times, [datetime(2026, 12, 1, 8, 20, tzinfo=UTC)], "merge commits are left out")
+        self.assertTrue(found.hotfix)
+
+    def test_a_run_without_a_successful_deploy_job_is_no_deployment(self):
+        skipped = {"name": "deploy", "conclusion": "skipped", "completed_at": "2026-12-01T10:20:00Z"}
+
+        self.assertIsNone(dora.deployment_from("messaging-service", self.RUN, [skipped], self.PULL, self.COMMITS))
+
+    def test_stopped_runs_and_re_runs_are_recognised(self):
+        failed = dict(self.RUN, conclusion="failure")
+        rerun = dict(self.RUN, run_attempt=2)
+
+        self.assertEqual(dora.stopped_from("intake-service", failed, [dict(self.DEPLOY, conclusion="skipped")]).reason, "failed")
+        self.assertEqual(dora.stopped_from("intake-service", rerun, [self.DEPLOY]).reason, "re-run")
+        self.assertIsNone(dora.stopped_from("intake-service", self.RUN, [self.DEPLOY]))
+
+
+class ReportTest(unittest.TestCase):
+    """[unit] The report that the weekly workflow shows on its run page."""
+
+    def test_has_a_row_per_service_and_explains_the_hotfix_label(self):
+        per_service = {"intake-service": dora.metrics([deployment(commits=[at(1, 2)])], [], days=30, end=END)}
+
+        text = dora.report({30: per_service}, END)
+
+        self.assertIn("| intake-service | 1 |", text)
+        self.assertIn("Last 30 days", text)
+        self.assertIn("`hotfix`", text)
+
+
+if __name__ == "__main__":
+    unittest.main()
