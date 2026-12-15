@@ -33,7 +33,7 @@ ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75 -XX:+UseSerialGC -XX:TieredStopAt
 # settings: it never connects to a database or another service.
 RUN GATEWAY_SECRET=training INTAKE_DB_URL=jdbc:postgresql://localhost:5432/training INTAKE_DB_USER=training INTAKE_DB_PASSWORD=training \
     GOOGLE_CLIENT_ID=training ACCOUNT_JWKS_URI=http://localhost:1/training \
-    INTAKE_DATA_KEY=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY= INTAKE_EXPERIMENT_SETTING=training \
+    INTAKE_DATA_KEY=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY= \
     java -XX:ArchiveClassesAtExit=app.jsa -Dspring.context.exit=onRefresh \
     -Dspring.flyway.enabled=false -Dspring.jpa.hibernate.ddl-auto=none \
     -Dspring.jpa.properties.hibernate.boot.allow_jdbc_metadata_access=false \
