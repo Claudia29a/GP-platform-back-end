@@ -29,8 +29,11 @@ def newest_per_pipeline(runs: list) -> list:
 
 
 def verdict(runs: list, own_run_id: int) -> tuple:
-    """("wait" | "pass" | "fail", message) for the pipelines of one commit, leaving out the gate's own run."""
-    others = newest_per_pipeline([r for r in runs if r["id"] != own_run_id and r.get("event") == "pull_request"])
+    """("wait" | "pass" | "fail", message) for the pipelines of one commit, leaving out the gate's own runs: also an
+    earlier one, cancelled when a label started a new gate run (extra feature nr 4)."""
+    own_workflow = next((r["workflow_id"] for r in runs if r["id"] == own_run_id), None)
+    others = newest_per_pipeline([r for r in runs if r["id"] != own_run_id and r["workflow_id"] != own_workflow
+                                  and r.get("event") == "pull_request"])
     running = [r["name"] for r in others if r["status"] != "completed"]
     if running:
         return "wait", "Waiting for: " + ", ".join(sorted(running))

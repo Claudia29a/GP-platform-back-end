@@ -95,21 +95,29 @@ sequenceDiagram
     GH->>GHCR: push image, tagged with the commit hash
     GH->>AZ: log in with OpenID Connect (environment production, main only)
     GH->>AZ: new template: image + health probes (deploy_app.py)
-    AZ->>New: start next to the running version
+    AZ->>Old: stop the running replica
+    AZ->>New: start the new version
     loop until ready
         AZ->>New: readiness probe
     end
-    AZ->>Old: move traffic to the new version, stop the old one
-    GH->>New: wait for 200 on the readiness address
-    GH->>New: smoke test, read-only (10 checks)
+    GH->>AZ: wait until a replica started after the deploy is ready (deploy_app.py)
+    GH->>New: smoke test, read-only (11 checks)
 ```
+
+**What experiment 3 showed (extra feature nr 4).** A release that could not start on Azure (a setting missing in
+production) was reported as "The new version is ready": the deploy script waited for any 200 from the health check,
+and the old replica answered it. Azure then replaced the running replica (the revision keeps its name), so the
+Intake Service was down for about 1 minute 40 seconds until the rollback. Since then the deploy script only counts a
+replica started after the deploy, and stops at once when that replica keeps restarting. The smoke test had also been
+skipped after every service deploy since 2 December; it now runs after each one.
 
 - **One deploy per app at a time:** a newer deploy waits for the running one.
 - **Health probes:** startup and liveness on `/actuator/health/liveness`, readiness on `/actuator/health/readiness`
   (front-end: `/healthz`). The startup probe allows up to 2 minutes, enough for a cold start.
 - **Database changes** run at start-up through Flyway. Only additive changes go out in a normal release; risky ones
   only as an approved maintenance release with the maintenance page (`docs/releases.md`).
-- **Users notice nothing:** open tabs keep working and get the new version on reload (user story 17).
+- **Users notice little:** open tabs keep working and get the new version on reload (user story 17). The new
+  version replaces the running replica, so a version that cannot start takes that app down until a rollback (below).
 
 ## 5. Scale to zero and start-up
 
@@ -168,5 +176,8 @@ answer) instead of letting requests hang, and the website tells users that CareB
 - **The watch reads Azure's state, not the apps' answers.** A service that runs but answers wrongly is only seen by the
   smoke test after a deploy and the daily synthetic journey. GitHub pauses scheduled workflows after 60 days without
   activity in the repository.
+- **A broken version is not held back.** With one replica per app and the revision replaced in place, a version that
+  cannot start takes its app down until the deploy fails and the rollback runs (about 2 minutes in experiment 3).
+  Keeping the old version serving would need multiple revisions with traffic splitting.
 - **No database, no start.** A service cannot start while the database is down; Azure keeps restarting it until the
   database is back.

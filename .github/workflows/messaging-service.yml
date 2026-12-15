@@ -158,4 +158,7 @@ jobs:
   # User story nr 16: read-only checks against the live site, right after the deploy.
   smoke-test:
     needs: deploy
+    # Extra feature nr 4: without always(), GitHub skips this job when any job before the deploy was skipped
+    # (approve-maintenance always is on a normal release), so since 2 December the smoke test never ran here.
+    if: always() && needs.deploy.result == 'success'
     uses: ./.github/workflows/smoke-test.yml

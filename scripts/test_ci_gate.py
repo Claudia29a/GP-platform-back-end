@@ -36,6 +36,17 @@ class VerdictTest(unittest.TestCase):
         self.assertEqual(state, "pass")
         self.assertIn("intake-service", message)
 
+    def test_an_earlier_cancelled_run_of_the_gate_itself_does_not_count(self):
+        # Extra feature nr 4: adding the label hotfix to PR #45 started a second gate run, which cancelled the first;
+        # the second then failed with "Failed: ci-gate (cancelled)".
+        runs = [run(1, "intake-service"), run(OWN - 1, "ci-gate", conclusion="cancelled", workflow_id=50, number=1),
+                run(OWN, "ci-gate", status="in_progress", workflow_id=50, number=2)]
+
+        state, message = ci_gate.verdict(runs, OWN)
+
+        self.assertEqual(state, "pass")
+        self.assertNotIn("ci-gate", message)
+
     def test_fails_and_names_the_pipeline_that_failed(self):
         runs = [run(1, "intake-service", conclusion="failure"), run(2, "migration-check"), run(OWN, "ci-gate", status="in_progress")]
 
