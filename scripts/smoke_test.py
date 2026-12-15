@@ -4,7 +4,7 @@ created, changed or emailed. It checks that the front-end loads with its securit
 healthy, that a service refuses a call that did not come through the website (gateway secret, ADR-013), and that the
 API refuses a request that is not signed in.
 
-Run:  SITE_URL=… ACCOUNT_URL=… INTAKE_URL=… MESSAGING_URL=… python3 scripts/smoke_test.py
+Run:  SITE_URL=… ACCOUNT_URL=… INTAKE_URL=… MESSAGING_URL=… [EXPECTED_VERSION=<commit>] python3 scripts/smoke_test.py
 The workflow smoke-test.yml runs it after each deploy; a failing check fails the run.
 """
 
@@ -69,6 +69,15 @@ CHECKS = [
 ]
 
 
+def checks(expected_version: str | None) -> list:
+    """Extra feature nr 3: given the commit that was just deployed, also check that the live front-end runs exactly that
+    version (`/version.json`), so a deploy that silently kept the old version fails the smoke test."""
+    if not expected_version:
+        return CHECKS
+    return CHECKS + [Check("The live front-end is the version just deployed", "site", "/version.json", 200,
+                           expect_body=f'"{expected_version}"')]
+
+
 def fetch(url: str, headers: dict) -> Answer:
     request = urllib.request.Request(url, headers=headers)
     try:
@@ -108,7 +117,7 @@ def exit_code(results: list) -> int:
 def main() -> int:
     bases = {"site": os.environ["SITE_URL"], "account": os.environ["ACCOUNT_URL"], "intake": os.environ["INTAKE_URL"],
              "messaging": os.environ["MESSAGING_URL"]}
-    results = run(CHECKS, {k: v.rstrip("/") for k, v in bases.items()})
+    results = run(checks(os.environ.get("EXPECTED_VERSION")), {k: v.rstrip("/") for k, v in bases.items()})
     print(report(results))
     return exit_code(results)
 
