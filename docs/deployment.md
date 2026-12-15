@@ -111,6 +111,12 @@ Intake Service was down for about 1 minute 40 seconds until the rollback. Since 
 replica started after the deploy, and stops at once when that replica keeps restarting. The smoke test had also been
 skipped after every service deploy since 2 December; it now runs after each one.
 
+**What experiment 4 showed (extra feature nr 4).** A front-end release without the `X-Frame-Options` header passed
+every check before the merge and went live. The smoke test found the missing header, but its job still ended as
+success: the step piped the script into `tee`, and a pipe ends with the exit code of its last command. The header was
+missing for about 3½ minutes until the rollback. Since then the step passes on the script's own exit code, and a test
+checks that every workflow step that pipes into `tee` does so.
+
 - **One deploy per app at a time:** a newer deploy waits for the running one.
 - **Health probes:** startup and liveness on `/actuator/health/liveness`, readiness on `/actuator/health/readiness`
   (front-end: `/healthz`). The startup probe allows up to 2 minutes, enough for a cold start.

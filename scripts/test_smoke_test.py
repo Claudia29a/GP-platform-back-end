@@ -93,3 +93,16 @@ class VersionTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WorkflowExitCodeTest(unittest.TestCase):
+    """[unit] Extra feature nr 4, experiment 4: the smoke test found a missing security header, but the job still ended
+    as success, because "script | tee" ends with the exit code of tee, not of the script."""
+
+    def test_every_step_that_pipes_a_script_into_tee_keeps_the_scripts_exit_code(self):
+        workflows = Path(__file__).parent.parent / ".github" / "workflows"
+        for workflow in sorted(workflows.glob("*.yml")):
+            for line in workflow.read_text(encoding="utf-8").splitlines():
+                if line.strip().startswith("run:") and "| tee" in line:
+                    with self.subTest(workflow=workflow.name, line=line.strip()):
+                        self.assertIn('exit "${PIPESTATUS[0]}"', line)
