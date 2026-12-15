@@ -1,0 +1,23 @@
+# Extra feature nr 1: the pipeline's own scripts (deploy, smoke test, DORA, migration check, gate) are code too,
+# so their unit tests run whenever one of them changes.
+name: scripts
+
+on:
+  push:
+    branches: [main]
+    paths: ['scripts/**', '.github/workflows/scripts.yml']
+  pull_request:
+    paths: ['scripts/**', '.github/workflows/scripts.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Unit tests of the pipeline scripts
+        run: python3 -m unittest discover -s scripts -p 'test_*.py' -v 2>&1 | tail -n 60 | tee -a "$GITHUB_STEP_SUMMARY"; exit "${PIPESTATUS[0]}"

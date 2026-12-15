@@ -1,0 +1,36 @@
+# Extra feature nr 1: the one check GitHub requires before a pull request may be merged into main.
+# The service pipelines only run when their own folder changed, and a required check that never runs would block the
+# merge forever. So the rule on main requires this gate instead: it always runs, waits until every other pipeline of
+# the pull request's commit has finished, and passes only when none of them failed (scripts/ci_gate.py).
+# The front-end repository calls this same workflow, so both repositories are guarded the same way.
+# After re-running a failed pipeline without a new commit, re-run the gate too.
+name: ci-gate
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  workflow_call:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    # A newer push or label change starts a new gate; the older one is no longer needed.
+    concurrency:
+      group: ci-gate-${{ github.repository }}-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Claudia29a/GP-platform-back-end
+          sparse-checkout: scripts
+          persist-credentials: false
+      - name: Wait for every other pipeline of this commit
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/ci_gate.py --repo "$GITHUB_REPOSITORY" --sha "$SHA" --own-run-id "$GITHUB_RUN_ID" | tee -a "$GITHUB_STEP_SUMMARY"; exit "${PIPESTATUS[0]}"
