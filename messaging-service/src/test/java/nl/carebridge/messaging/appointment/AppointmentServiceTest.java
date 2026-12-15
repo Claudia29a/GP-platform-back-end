@@ -197,9 +197,25 @@ class AppointmentServiceTest {
 				Instant.parse("2026-11-30T23:00:00Z"), Instant.parse("2026-12-01T23:00:00Z"));
 	}
 
-	/** User story nr 13 AC4: booked more than a day ahead, the reminder comes later; less than a day, the confirmation is the reminder. */
+	/**
+	 * Extra feature nr 4: GitHub's daily wake-up ran 6 to 20 hours late and once not at all, leaving up to 30 hours
+	 * without a run. A reminder therefore goes out once an appointment is less than two days away, so any run in those
+	 * two days sends it: here the service only runs 40 hours before the appointment.
+	 */
 	@Test
-	void anAppointmentBookedLessThanADayAheadNeedsNoSeparateReminder() {
+	void aReminderGoesOutWhenTheServiceOnlyRunsTwoDaysBefore() {
+		Appointment inFortyHours = annas(NOW.plus(java.time.Duration.ofHours(40)));
+		when(appointments.findDueForReminder(NOW, NOW.plus(java.time.Duration.ofHours(48)))).thenReturn(List.of(inFortyHours));
+		when(notifier.appointmentReminder(org.mockito.ArgumentMatchers.eq("anna@example.com"), org.mockito.ArgumentMatchers.eq(QUESTION),
+				any(String.class), any(String.class))).thenReturn(true);
+
+		assertThat(service.sendReminders()).isEqualTo(1);
+		assertThat(inFortyHours.getReminderSentAt()).isEqualTo(NOW);
+	}
+
+	/** User story nr 13 AC4: booked more than two days ahead, the reminder comes later; less, the confirmation is the reminder. */
+	@Test
+	void anAppointmentBookedLessThanTwoDaysAheadNeedsNoSeparateReminder() {
 		invitationOfAnna(invitation);
 		when(appointments.saveAndFlush(any(Appointment.class))).thenAnswer(call -> call.getArgument(0));
 		assertThat(service.book(lastReplyId, Instant.parse("2026-12-03T09:00:00Z"), ANNA, "Bearer anna").getReminderSentAt()).isNull();
@@ -209,9 +225,9 @@ class AppointmentServiceTest {
 				new SlotCalendar(SlotCalendarTest.settings(), evening), evening);
 		invitationOfAnna(reply(true));
 
-		Appointment booked = service.book(lastReplyId, Instant.parse("2026-12-01T07:00:00Z"), ANNA, "Bearer anna");
+		Appointment booked = service.book(lastReplyId, Instant.parse("2026-12-02T07:00:00Z"), ANNA, "Bearer anna");
 
-		assertThat(booked.getReminderSentAt()).isEqualTo(Instant.parse("2026-11-30T19:00:00Z"));
+		assertThat(booked.getReminderSentAt()).as("36 hours ahead").isEqualTo(Instant.parse("2026-11-30T19:00:00Z"));
 	}
 
 	private Appointment annas(Instant start) {
@@ -241,13 +257,14 @@ class AppointmentServiceTest {
 		UUID id = UUID.randomUUID();
 		when(appointments.findById(id)).thenReturn(Optional.of(appointment));
 		when(appointments.saveAndFlush(appointment)).thenReturn(appointment);
-		Instant wednesday = Instant.parse("2026-12-02T13:00:00Z");
+		// More than two days ahead, so the new reminder comes later (extra feature nr 4: the window is two days).
+		Instant thursday = Instant.parse("2026-12-03T13:00:00Z");
 
-		Appointment moved = service.move(id, wednesday, SAM);
+		Appointment moved = service.move(id, thursday, SAM);
 
-		assertThat(moved.getStartsAt()).isEqualTo(wednesday);
+		assertThat(moved.getStartsAt()).isEqualTo(thursday);
 		assertThat(moved.getReminderSentAt()).isNull();
-		verify(notifier).appointmentMoved("anna@example.com", QUESTION, "Tuesday 1 December 2026", "10:00", "Wednesday 2 December 2026", "14:00");
+		verify(notifier).appointmentMoved("anna@example.com", QUESTION, "Tuesday 1 December 2026", "10:00", "Thursday 3 December 2026", "14:00");
 	}
 
 	/** User story nr 13 AC5: moving to a time just taken gives the same clear conflict, and no email. */
@@ -295,7 +312,7 @@ class AppointmentServiceTest {
 		Appointment sent = annas(TUESDAY_TEN);
 		Appointment failed = annas(Instant.parse("2026-12-01T10:00:00Z"));
 		failed.setPatientEmail("bram@example.com");
-		when(appointments.findDueForReminder(NOW, NOW.plus(java.time.Duration.ofHours(24)))).thenReturn(List.of(sent, failed));
+		when(appointments.findDueForReminder(NOW, NOW.plus(java.time.Duration.ofHours(48)))).thenReturn(List.of(sent, failed));
 		when(notifier.appointmentReminder("anna@example.com", QUESTION, "Tuesday 1 December 2026", "10:00")).thenReturn(true);
 		when(notifier.appointmentReminder("bram@example.com", QUESTION, "Tuesday 1 December 2026", "11:00")).thenReturn(false);
 

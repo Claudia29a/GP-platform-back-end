@@ -83,7 +83,7 @@ The semester delivered the processes from section 2.3 in small increments, each 
 | 10 | Book an appointment in CareBridge | A time can never be booked twice, even when two patients book at once (ADR-014) |
 | 11 | Change the email address | A sensitive change across services, proven with a code and the password |
 | 12 | Forgot password | Account recovery that reveals nothing about which addresses have an account |
-| 13 | The practice moves or cancels appointments; a reminder the day before | Scheduled work on apps that sleep, at €0 (ADR-015) |
+| 13 | The practice moves or cancels appointments; a reminder one to two days before | Scheduled work on apps that sleep, at €0 (ADR-015) |
 | 14 | DORA metrics | The delivery process is measured, per service, from the pipelines |
 | 15 | Observability: logs, metrics and traces | One request can be followed through all services, at €0 and without slower starts (ADR-016) |
 | 16 | Tests in production | Every deploy is checked on the live site, and a patient journey runs there every day, read-only |
@@ -255,7 +255,7 @@ Each flow involves at most two services, which keeps failures easy to trace.
 2. The app asks `GET /appointments/free`. The Messaging Service calculates the free times from the opening hours in the settings (Monday to Friday, 08:00–12:00 and 13:00–17:00, 15 minutes, the next 14 days from tomorrow, Europe/Amsterdam), minus the booked times.
 3. The patient picks a time; `POST /replies/{id}/appointment` checks that the reply is an invitation, that the question belongs to this patient (asked to the Intake Service) and that the time is offered, and stores it. A unique rule in the database makes sure only one patient gets a time, even when two book at the same moment; the other gets "This time was just taken. Please choose another."
 4. The patient gets a confirmation email and can cancel until the appointment starts, which frees the time and sends another email. Staff see the time on the question and in the list of the day, and can move it to another free time or cancel it; the patient gets an email with the old and new time, or the cancellation (user story 13).
-5. The appointment keeps the patient's email address, encrypted, because the practice's changes and the reminder have no signed-in patient. About a day before, the patient gets a reminder: the Messaging Service sends it after start-up and every hour while it runs, and a daily GitHub Actions job wakes it in the evening (ADR-015).
+5. The appointment keeps the patient's email address, encrypted, because the practice's changes and the reminder have no signed-in patient. One to two days before, the patient gets a reminder: the Messaging Service sends it after start-up and every hour while it runs, and a daily GitHub Actions job wakes it in the evening (ADR-015).
 
 ### 7.5 The patient's own data
 

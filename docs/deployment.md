@@ -143,8 +143,9 @@ done
 Only `main` can deploy: the GitHub environment `production` (and `maintenance-window`) only accepts `main`, and the
 Azure identity only trusts that environment of these two repositories.
 
-**Production watch (extra feature nr 4).** Every 15 minutes the workflow `production-watch.yml` asks Azure whether the
-database is Ready, whether a running app keeps restarting or is not running, and whether the last change to an app failed
+**Production watch (extra feature nr 4).** Scheduled every 15 minutes (GitHub may start it hours late, see known limits), the workflow `production-watch.yml` asks Azure whether the
+database is Ready, whether a running app keeps restarting or is not running, whether one app is stopped while the
+others run, and whether the last change to an app failed
 (`scripts/production_watch.py`). A problem fails the run and GitHub emails the owner. It only reads Azure's state, so it
 does not wake the apps; apps switched off on purpose are not a problem. Before it, stopping the database on purpose
 went unnoticed for 14 minutes.
@@ -160,6 +161,10 @@ answer) instead of letting requests hang, and the website tells users that CareB
   networking; it is listed in `docs/gdpr-checklist.md`.
 - **Backups:** 7 days, in one region, and a restore was not tested on Azure, because a second server costs money.
 - **Cold start:** the first user after a quiet period waits a few seconds.
+- **GitHub's schedule is not punctual.** Measured in December 2026, scheduled workflows here started 6 to 20 hours
+  late, and sometimes not at all; the production watch did not start once in its first hour. The watch's check works
+  (it caught the stopped database when run), but it can come hours late. Run it by hand (Actions → production-watch
+  → Run workflow) when in doubt. A punctual timer would be an Azure container job.
 - **The watch reads Azure's state, not the apps' answers.** A service that runs but answers wrongly is only seen by the
   smoke test after a deploy and the daily synthetic journey. GitHub pauses scheduled workflows after 60 days without
   activity in the repository.
