@@ -102,6 +102,11 @@ jobs:
       && (needs.approve-maintenance.result == 'success' || needs.approve-maintenance.result == 'skipped')
     runs-on: ubuntu-latest
     environment: production
+    # Extra feature nr 1: one deploy of this app at a time. A newer deploy waits for the running one instead of
+    # overtaking it, so an older version can never end up live after a newer one.
+    concurrency:
+      group: deploy-intake-service
+      cancel-in-progress: false
     permissions:
       contents: read
       packages: write

@@ -295,7 +295,8 @@ Each service connects with its own database user, which only has rights on its o
 2. **On a merge to main:** the same checks run again; if they pass, the images are pushed to GitHub Container Registry, tagged with the commit hash, and the matching container apps on Azure are updated.
 3. Build steps reuse a cache, so a pull request takes about 8 minutes of work instead of 22.
 4. Releases go unnoticed (user story 17, ADR-017): every deploy sets health probes so traffic only moves to a ready version, the front-end keeps the previous release's page files for open tabs, and a pull-request check only lets risky database changes through as an approved maintenance release with a maintenance page (`docs/releases.md`).
-5. Every Monday, a workflow measures the five DORA metrics per service from these pipelines and shows them on its run page (user story 14, `docs/dora-metrics.md`). A pull request that repairs production gets the label `hotfix`, so failed deployments and their recovery are counted.
+5. **Enforced (extra feature 1):** a ruleset on `main` in both repositories only allows changes through a pull request whose required check *gate* passed; the gate waits for every other pipeline of the commit. One deploy per app runs at a time. How the pipeline was built, what it builds and what it tests: `docs/ci-pipeline.md`.
+6. Every Monday, a workflow measures the five DORA metrics per service from these pipelines and shows them on its run page (user story 14, `docs/dora-metrics.md`). A pull request that repairs production gets the label `hotfix`, so failed deployments and their recovery are counted.
 
 ### 9.3 Settings
 
