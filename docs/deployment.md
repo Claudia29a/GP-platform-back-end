@@ -127,6 +127,7 @@ GitHub workflow wakes it every day at 16:00 UTC (ADR-015). When CareBridge is no
 | A rollback across a maintenance release | Not safe: the old version may not understand the changed database. Restore the database (next row) or fix forward with a `hotfix` pull request |
 | Data was lost or damaged | The database server keeps automatic backups for 7 days and can be restored to any moment in them (point-in-time restore, a new server). Not geo-redundant |
 | A data key is lost | The encrypted personal data cannot be read anymore. The keys are backed up in `~/.carebridge/`, outside Azure |
+| The production watch failed (email from GitHub) | Open the failed `production-watch` run: its summary says what is wrong. The database is not Ready: start it (`az postgres flexible-server start -g rg-carebridge -n <server>`); the services recover by themselves about a minute later. An app keeps restarting: look at its logs in Log Analytics, then roll back or fix forward |
 | The apps should not run | Stop them, and start them again before use (below). Check with the site address: a stopped app answers `502 Failed to resolve route`. After a deploy Azure may say "Stopped" while the app runs; then start it and stop it again |
 | Production must be rebuilt from nothing | Create the resources in section 1, the databases and their users, the secrets from section 3, then run each pipeline on `main` |
 
@@ -142,6 +143,15 @@ done
 Only `main` can deploy: the GitHub environment `production` (and `maintenance-window`) only accepts `main`, and the
 Azure identity only trusts that environment of these two repositories.
 
+**Production watch (extra feature nr 4).** Every 15 minutes the workflow `production-watch.yml` asks Azure whether the
+database is Ready, whether a running app keeps restarting or is not running, and whether the last change to an app failed
+(`scripts/production_watch.py`). A problem fails the run and GitHub emails the owner. It only reads Azure's state, so it
+does not wake the apps; apps switched off on purpose are not a problem. Before it, stopping the database on purpose
+went unnoticed for 14 minutes.
+
+**When the database stops answering,** each service gives up within seconds (5 s to get a connection, 10 s for an
+answer) instead of letting requests hang, and the website tells users that CareBridge is temporarily unavailable.
+
 ## 7. Known limits
 
 - **One replica per app.** A crash means a short outage until Azure restarts it; there is no second copy to take over.
@@ -150,3 +160,8 @@ Azure identity only trusts that environment of these two repositories.
   networking; it is listed in `docs/gdpr-checklist.md`.
 - **Backups:** 7 days, in one region, and a restore was not tested on Azure, because a second server costs money.
 - **Cold start:** the first user after a quiet period waits a few seconds.
+- **The watch reads Azure's state, not the apps' answers.** A service that runs but answers wrongly is only seen by the
+  smoke test after a deploy and the daily synthetic journey. GitHub pauses scheduled workflows after 60 days without
+  activity in the repository.
+- **No database, no start.** A service cannot start while the database is down; Azure keeps restarting it until the
+  database is back.
