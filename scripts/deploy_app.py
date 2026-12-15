@@ -5,6 +5,9 @@ User story nr 17: replaces one app on Azure Container Apps without users noticin
   probes); the version that runs now keeps serving until then. Set together with the new image, in one change.
 - Maintenance releases (pull request label maintenance-release, risky database changes): the maintenance page is
   switched on before the deploy and off once the new version is ready. Normal releases never show it.
+- Extra feature nr 4: "ready" means a replica started after the deploy is ready. Before, any answer of the health check
+  counted, so the old replica answered for a new version that could not start (experiment 3). A new replica that
+  keeps restarting without becoming ready fails the deploy at once.
 
 Run in a deploy job (after az login):
   python3 scripts/deploy_app.py --app intake-service --kind service --image ghcr.io/…:sha --health-url https://…/actuator/health/readiness
@@ -20,8 +23,11 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime, timezone
 
 MAINTENANCE_LABEL = "maintenance-release"
+# A new replica that is not ready and restarted this often cannot start (a normal cold start does not restart).
+RESTARTS_FOR_FAILED = 2
 
 
 def probes(kind: str) -> list:
@@ -84,6 +90,46 @@ def wait_for(url: str, expected: int, minutes: int = 6) -> bool:
     return False
 
 
+def parse_time(text: str) -> datetime:
+    """Azure's and GitHub's times, such as 2026-12-15T14:02:37.760222Z."""
+    return datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+
+def new_version_state(replicas: list, deployed_at: datetime) -> str:
+    """"ready", "failed" or "waiting", judged only on replicas started after the deploy."""
+    new = []
+    for r in replicas:
+        props = r.get("properties", {})
+        created = props.get("createdTime")
+        if created and parse_time(created) >= deployed_at:
+            new.append(props)
+    for props in new:
+        container = (props.get("containers") or [{}])[0]
+        if container.get("ready"):
+            return "ready"
+    for props in new:
+        container = (props.get("containers") or [{}])[0]
+        if int(container.get("restartCount") or 0) >= RESTARTS_FOR_FAILED:
+            return "failed"
+    return "waiting"
+
+
+def wait_for_new_version(app: str, group: str, health_url: str, deployed_at: datetime, minutes: int = 6) -> bool:
+    """Calls the health check (which wakes an app that scaled to zero) and asks Azure about the replicas."""
+    deadline = time.time() + minutes * 60
+    while time.time() < deadline:
+        status(health_url)
+        replicas = json.loads(az("containerapp", "replica", "list", "-n", app, "-g", group, "-o", "json") or "[]")
+        state = new_version_state(replicas, deployed_at)
+        if state == "ready":
+            return True
+        if state == "failed":
+            print("::error::The new version keeps restarting and never became ready; see its logs in Log Analytics.")
+            return False
+        time.sleep(5)
+    return False
+
+
 def pulls_of(repo: str, sha: str) -> list:
     request = urllib.request.Request(f"https://api.github.com/repos/{repo}/commits/{sha}/pulls",
                                      headers={"Accept": "application/vnd.github+json", "Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}"})
@@ -129,8 +175,9 @@ def main() -> int:
         set_maintenance(args.group, True, args.site_url)
     ready = False
     try:
+        deployed_at = datetime.now(timezone.utc)
         deploy(args.app, args.group, args.image, args.kind)
-        ready = wait_for(args.health_url, 200)
+        ready = wait_for_new_version(args.app, args.group, args.health_url, deployed_at)
         print("The new version is ready." if ready else "::error::The new version did not become ready in time.")
     finally:
         if maintenance:
