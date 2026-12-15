@@ -32,4 +32,6 @@ jobs:
           INTAKE_URL: ${{ vars.INTAKE_URL }}
           MESSAGING_URL: ${{ vars.MESSAGING_URL }}
           EXPECTED_VERSION: ${{ inputs.expected-version }}
-        run: python3 scripts/smoke_test.py | tee -a "$GITHUB_STEP_SUMMARY"
+        # Extra feature nr 4, experiment 4: without the exit at the end, the step ends with the exit code of tee,
+        # so a failed check still let the job succeed.
+        run: python3 scripts/smoke_test.py | tee -a "$GITHUB_STEP_SUMMARY"; exit "${PIPESTATUS[0]}"
