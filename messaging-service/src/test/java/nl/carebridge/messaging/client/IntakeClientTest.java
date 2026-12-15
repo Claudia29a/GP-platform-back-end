@@ -1,11 +1,14 @@
 package nl.carebridge.messaging.client;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import java.net.SocketTimeoutException;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -15,6 +18,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.server.ResponseStatusException;
 
 @Tag("unit")
 class IntakeClientTest {
@@ -63,5 +67,24 @@ class IntakeClientTest {
 				.andRespond(withSuccess("[\"%s\"]".formatted(QUESTION), MediaType.APPLICATION_JSON));
 
 		assertThat(client.myQuestionIds("Bearer patient.token")).containsExactly(QUESTION);
+	}
+
+	// Extra feature nr 4: with intake-service stopped on purpose, a booking would have failed as "error 500".
+	@Test
+	void anIntakeServiceThatIsDownMeansTemporarilyUnavailableNotAServerError() {
+		intake.expect(requestTo("http://intake.test/intakes/" + QUESTION + "/recipient")).andRespond(withStatus(HttpStatus.BAD_GATEWAY));
+
+		assertThatThrownBy(() -> client.find(QUESTION, "Bearer user.token"))
+				.isInstanceOfSatisfying(ResponseStatusException.class,
+						ex -> assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+	}
+
+	@Test
+	void anIntakeServiceThatDoesNotAnswerInTimeMeansTemporarilyUnavailable() {
+		intake.expect(requestTo("http://intake.test/me/question-ids")).andRespond(withException(new SocketTimeoutException("Read timed out")));
+
+		assertThatThrownBy(() -> client.myQuestionIds("Bearer patient.token"))
+				.isInstanceOfSatisfying(ResponseStatusException.class,
+						ex -> assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
 	}
 }

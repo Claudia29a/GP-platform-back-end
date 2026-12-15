@@ -10,13 +10,19 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.server.ResponseStatusException;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
 /**
  * Asks the Intake Service about a question, with the user's own sign-in token. Who may see which question is
  * decided there and nowhere else: when the Intake Service does not show the question to this user, neither do we.
+ * <p>
+ * Extra feature nr 4: when the Intake Service is down, answers with a server error or does not answer within the time
+ * limit (spring.http.clients.*), the caller gets 503, so the website says CareBridge is temporarily unavailable.
  */
 @Component
 public class IntakeClient {
@@ -37,12 +43,17 @@ public class IntakeClient {
 
 	/** The IDs of the signed-in patient's own questions; never their health details. */
 	public List<UUID> myQuestionIds(String authorization) {
-		UUID[] ids = intake.get().uri("/me/question-ids")
-				.header("Authorization", authorization)
-				.header("X-CareBridge-Gateway", gatewaySecret)
-				.retrieve()
-				.body(UUID[].class);
-		return ids == null ? List.of() : Arrays.asList(ids);
+		try {
+			UUID[] ids = intake.get().uri("/me/question-ids")
+					.header("Authorization", authorization)
+					.header("X-CareBridge-Gateway", gatewaySecret)
+					.retrieve()
+					.body(UUID[].class);
+			return ids == null ? List.of() : Arrays.asList(ids);
+		}
+		catch (HttpServerErrorException | ResourceAccessException ex) {
+			throw unavailable(ex);
+		}
 	}
 
 	public Optional<Question> find(UUID questionId, String authorization) {
@@ -60,5 +71,12 @@ public class IntakeClient {
 			}
 			throw ex;
 		}
+		catch (HttpServerErrorException | ResourceAccessException ex) {
+			throw unavailable(ex);
+		}
+	}
+
+	private static ResponseStatusException unavailable(Exception cause) {
+		return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "The Intake Service is not available", cause);
 	}
 }

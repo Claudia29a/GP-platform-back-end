@@ -56,6 +56,12 @@ class ProblemsTest(unittest.TestCase):
         stopped = app("messaging-service", status="Stopped", replicas=[replica(ready=False, restarts=9, state="NotRunning")])
         self.assertEqual(watch.problems("Ready", [stopped]), [])
 
+    def test_one_app_stopped_while_the_others_run_is_a_problem(self):
+        # Experiment 2: intake-service stopped, the rest running; the watch said "No problems found".
+        apps = [app("intake-service", status="Stopped"), app("frontend"), app("account-service")]
+        self.assertEqual(watch.problems("Ready", apps),
+                         ["intake-service is stopped while frontend, account-service run: part of CareBridge is down."])
+
 
 class ParseTest(unittest.TestCase):
     def test_reads_the_azure_answers(self):
