@@ -289,6 +289,8 @@ Each flow involves at most two services, which keeps failures easy to trace.
 
 Each service connects with its own database user, which only has rights on its own database. The apps scale to zero when nobody uses them, which keeps the costs at €0; they are stopped by hand when not needed.
 
+How every part connects, where settings and secrets live, what happens during a deploy, and how to roll back, restore or rebuild production: `docs/deployment.md` (extra feature 2). Only `main` can deploy: the GitHub environment `production` only accepts `main`.
+
 ### 9.2 Pipeline
 
 1. **On a pull request:** GitHub Actions builds and tests only what changed (each service, or the front-end), runs the SonarQube Cloud analysis with its quality gate, builds the images and scans them for vulnerabilities, starts the whole platform and runs the end-to-end tests in a real browser. Every test report is attached to the run.

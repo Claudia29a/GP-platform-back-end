@@ -1,0 +1,79 @@
+# Extra feature nr 2: put an earlier version of one app back, by hand, in one run (Actions > rollback > Run workflow).
+# Choose the app and the version: the full commit hash its image is tagged with (every deploy on main pushes one).
+# It deploys that image the normal way (health probes, waits until it is ready), then runs the smoke test.
+# Only safe when the database changes since that version were additive (the migration rule makes this the normal
+# case); across a maintenance release, restore the database instead (docs/deployment.md).
+name: rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: The app to roll back
+        type: choice
+        options: [frontend, account-service, intake-service, messaging-service]
+        required: true
+      version:
+        description: The full commit hash of the version to put back
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  rollback:
+    runs-on: ubuntu-24.04
+    environment: production
+    # Shares the lock of the normal deploys of this app, so a rollback and a deploy never run at the same time.
+    concurrency:
+      group: deploy-${{ inputs.app }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the app and the version
+        id: target
+        env:
+          APP: ${{ inputs.app }}
+          VERSION: ${{ inputs.version }}
+          PREFIX: ${{ vars.IMAGE_PREFIX }}
+          SITE_URL: ${{ vars.SITE_URL }}
+          ACCOUNT_URL: ${{ vars.ACCOUNT_URL }}
+          INTAKE_URL: ${{ vars.INTAKE_URL }}
+          MESSAGING_URL: ${{ vars.MESSAGING_URL }}
+        run: |
+          python3 -m unittest scripts/test_rollback.py
+          python3 scripts/rollback.py --app "$APP" --version "$VERSION" --prefix "$PREFIX"
+      - name: Check that the image of that version exists
+        env:
+          IMAGE: ${{ steps.target.outputs.image }}
+        run: |
+          if ! docker manifest inspect "$IMAGE" > /dev/null 2>&1; then
+            echo "::error::There is no image $IMAGE. Choose a commit that was deployed from main."
+            exit 1
+          fi
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Deploy the earlier version
+        env:
+          APP: ${{ inputs.app }}
+          IMAGE: ${{ steps.target.outputs.image }}
+          KIND: ${{ steps.target.outputs.kind }}
+          HEALTH_URL: ${{ steps.target.outputs.health_url }}
+          RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+        run: |
+          az extension add --name containerapp --upgrade --allow-preview true --only-show-errors
+          python3 scripts/deploy_app.py --app "$APP" --kind "$KIND" --image "$IMAGE" --group "$RESOURCE_GROUP" --health-url "$HEALTH_URL"
+          { echo "## Rollback"; echo "Deployed \`$IMAGE\` to \`$APP\` (started by ${{ github.actor }})."; } >> "$GITHUB_STEP_SUMMARY"
+
+  smoke-test:
+    needs: rollback
+    uses: ./.github/workflows/smoke-test.yml
