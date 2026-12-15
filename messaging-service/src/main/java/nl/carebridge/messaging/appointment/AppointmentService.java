@@ -29,8 +29,12 @@ import nl.carebridge.messaging.service.ReplyNotifier;
 public class AppointmentService {
 
 	static final String TAKEN = "This time was just taken. Please choose another.";
-	/** User story nr 13: a reminder goes out once an appointment is less than this far away. */
-	static final Duration REMINDER_BEFORE = Duration.ofHours(24);
+	/**
+	 * User story nr 13: a reminder goes out once an appointment is less than this far away. Extra feature nr 4: two
+	 * days, not one, because the daily wake-up on GitHub ran 6 to 20 hours late (up to 30 hours without a run); any run
+	 * in the two days before the appointment now sends it.
+	 */
+	static final Duration REMINDER_BEFORE = Duration.ofHours(48);
 
 	private final AppointmentRepository appointments;
 	private final ReplyRepository replies;
@@ -73,7 +77,7 @@ public class AppointmentService {
 		Instant now = Instant.now(clock);
 		Appointment booking = new Appointment(replyId, invitation.getIntakeId(), protection.hash(patient.id()), question.patientName(), start, now);
 		booking.setPatientEmail(question.patientEmail());
-		// Less than a day ahead, the confirmation is the reminder.
+		// Less than two days ahead, the confirmation is the reminder.
 		booking.setReminderSentAt(soon(start, now) ? now : null);
 		try {
 			appointment = appointments.saveAndFlush(booking);
@@ -145,7 +149,7 @@ public class AppointmentService {
 	}
 
 	/**
-	 * User story nr 13: one reminder for every appointment that starts within a day and has none yet. A failed email
+	 * User story nr 13: one reminder for every appointment that starts within two days and has none yet. A failed email
 	 * is not marked, so it is tried again on the next run. Returns how many were sent.
 	 */
 	@Transactional

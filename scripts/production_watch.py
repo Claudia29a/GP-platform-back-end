@@ -5,7 +5,8 @@ Azure how things stand (it never calls the apps, so it never wakes them and cost
 
 - the database is not Ready while an app is running;
 - a running app that is not running (Azure: NotRunning) or keeps restarting without becoming ready;
-- the last change to an app failed.
+- the last change to an app failed;
+- one app stopped while the others run (the apps are only switched off all together).
 
 A problem fails the run, and GitHub emails the repository owner. Everything switched off on purpose (apps stopped to
 save the free credit) is not a problem.
@@ -45,6 +46,11 @@ def problems(database_state: str, apps: list) -> list:
     found = []
     if running and database_state != "Ready":
         found.append(f"The database is {database_state}, while {', '.join(a.name for a in running)} run.")
+    # The apps are switched off all together (docs/deployment.md); one stopped while others run is part of the site down.
+    if running:
+        names = ", ".join(a.name for a in running)
+        found += [f"{a.name} is stopped while {names} run: part of CareBridge is down."
+                  for a in apps if a.status == "Stopped"]
     for a in running:
         if a.provisioning == "Failed":
             found.append(f"{a.name}: the last change to the app failed (Azure: Failed).")

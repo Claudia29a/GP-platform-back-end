@@ -16,8 +16,17 @@ User story nr 13 sends patients a reminder the day before their appointment. Sch
 
 ## Decision
 
-The **Messaging Service** sends reminders for appointments that start within the next 24 hours and have none yet, 20 seconds after it starts and then every hour while it runs, and records when each one went out. A failed email is not recorded, so it is tried again. A **GitHub Actions workflow** (`wake-for-reminders.yml`) calls the service's health check every day at 16:00 UTC, after the practice closes, which wakes it. An appointment booked or moved to less than 24 hours ahead counts its confirmation email as the reminder.
+The **Messaging Service** sends reminders for appointments that start within the next 48 hours (until 15 December 2026: 24 hours) and have none yet, 20 seconds after it starts and then every hour while it runs, and records when each one went out. A failed email is not recorded, so it is tried again. A **GitHub Actions workflow** (`wake-for-reminders.yml`) calls the service's health check every day at 16:00 UTC, after the practice closes, which wakes it. An appointment booked or moved to less than 48 hours ahead counts its confirmation email as the reminder.
 
 ## Consequences
 
 Reminders cost nothing and stay inside the service that owns appointments. They can arrive a little earlier than exactly one day before (whenever someone else woke the service), never twice, and on a day the apps are stopped by hand, none are sent; the workflow then shows a warning. A paid always-on service or a container job remains the better choice for a real practice.
+
+## Update, 15 December 2026 (extra feature nr 4)
+
+Breaking CareBridge on purpose showed that GitHub's scheduler is much less punctual than assumed above. The daily
+16:00 UTC run started between 22:36 the evening before and 12:28 the next day, 6 to 20 hours late, and on 7 December
+not at all, leaving up to 30 hours without a run. With a 24-hour window an appointment in such a gap got no reminder.
+The window is now 48 hours, so any run in the two days before an appointment sends its reminder. Reminders now arrive
+one to two days before, still once. The wake-up stays on GitHub (free); an Azure container job remains the punctual
+option if a practice needs the reminder at a fixed time.
