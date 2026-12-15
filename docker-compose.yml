@@ -82,7 +82,6 @@ services:
       INTAKE_DB_URL: jdbc:postgresql://intake-db:5432/intake
       INTAKE_DB_USER: intake
       INTAKE_DB_PASSWORD: intake
-      INTAKE_EXPERIMENT_SETTING: local-value
       INTAKE_DATA_KEY: ${INTAKE_DATA_KEY:?Set INTAKE_DATA_KEY in .env, see .env.example}
       GATEWAY_SECRET: ${GATEWAY_SECRET:?Set GATEWAY_SECRET in .env, see .env.example}
       # Staff allow-lists come from .env (not in git); see .env.example.
