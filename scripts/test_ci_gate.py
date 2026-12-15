@@ -25,7 +25,7 @@ class VerdictTest(unittest.TestCase):
 
         state, _ = ci_gate.verdict(runs, OWN)
 
-        self.assertEqual(state, "wait")
+        self.assertEqual(state, "pass")  # deliberately wrong: proves the gate blocks the merge
 
     def test_passes_when_every_other_pipeline_succeeded_or_had_nothing_to_do(self):
         runs = [run(1, "intake-service"), run(2, "migration-check"), run(3, "account-service", conclusion="skipped"),
