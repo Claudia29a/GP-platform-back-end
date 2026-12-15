@@ -71,5 +71,25 @@ class RunTest(unittest.TestCase):
         self.assertTrue(all(check.path and check.method == "GET" for check in smoke_test.CHECKS))
 
 
+class VersionTest(unittest.TestCase):
+    """[unit] Extra feature nr 3: after a front-end deploy, the smoke test also checks that the live site runs the commit
+    that was just deployed, so a deploy that silently kept the old version is found."""
+
+    SHA = "f6a97ca22206c605df620e7c90058f2d08a2ebb1"
+
+    def test_with_an_expected_version_one_more_check_reads_the_live_version(self):
+        checks = smoke_test.checks(self.SHA)
+
+        self.assertEqual(len(checks), len(smoke_test.CHECKS) + 1)
+        version = checks[-1]
+        self.assertEqual((version.target, version.path, version.method), ("site", "/version.json", "GET"))
+        self.assertIsNone(version.problem(answer(200, '{"version":"%s"}' % self.SHA)))
+        self.assertEqual(version.problem(answer(200, '{"version":"0000000"}')), f'expected "{self.SHA}" in the answer')
+
+    def test_without_an_expected_version_the_checks_stay_the_same(self):
+        self.assertEqual(smoke_test.checks(""), smoke_test.CHECKS)
+        self.assertEqual(smoke_test.checks(None), smoke_test.CHECKS)
+
+
 if __name__ == "__main__":
     unittest.main()

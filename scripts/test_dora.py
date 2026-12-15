@@ -178,5 +178,46 @@ class ReportTest(unittest.TestCase):
         self.assertIn("`hotfix`", text)
 
 
+class BenchmarkTest(unittest.TestCase):
+    """[unit] Extra feature nr 3: each number is placed in the answer levels of DORA's 2025 survey, with the share of
+    respondents at that level or better, so the report says how good a number is."""
+
+    def test_lead_time_levels(self):
+        self.assertEqual(dora.benchmark("lead_time", timedelta(minutes=25)), ("Less than one hour", 9.4))
+        self.assertEqual(dora.benchmark("lead_time", timedelta(hours=5)), ("Less than one day", 24.4))
+        self.assertEqual(dora.benchmark("lead_time", timedelta(days=3)), ("Between one day and one week", 56.4))
+        self.assertEqual(dora.benchmark("lead_time", timedelta(days=400)), ("More than six months", 100.0))
+
+    def test_deployment_frequency_levels_from_deployments_per_week(self):
+        self.assertEqual(dora.benchmark("frequency", 20), ("On demand (multiple deploys per day)", 16.2))
+        self.assertEqual(dora.benchmark("frequency", 7), ("Between once per hour and once per day", 22.7))
+        self.assertEqual(dora.benchmark("frequency", 2.8), ("Between once per day and once per week", 44.6))
+        self.assertEqual(dora.benchmark("frequency", 0.5), ("Between once per week and once per month", 76.1))
+        self.assertEqual(dora.benchmark("frequency", 0), ("Fewer than once per six months", 100.0))
+
+    def test_change_fail_and_rework_rate_levels(self):
+        self.assertEqual(dora.benchmark("change_fail_rate", 0.0), ("0%-2%", 8.5))
+        self.assertEqual(dora.benchmark("change_fail_rate", 0.10), ("8%-16%", 62.2))
+        self.assertEqual(dora.benchmark("rework_rate", 0.0), ("0%-2%", 6.9))
+        self.assertEqual(dora.benchmark("rework_rate", 0.7), (">64%", 100.0))
+
+    def test_recovery_time_levels(self):
+        self.assertEqual(dora.benchmark("recovery", timedelta(minutes=40)), ("Less than one hour", 21.3))
+        self.assertEqual(dora.benchmark("recovery", timedelta(days=2)), ("Between one day and one week", 84.5))
+
+    def test_no_number_means_no_level(self):
+        self.assertIsNone(dora.benchmark("recovery", None))
+        self.assertIsNone(dora.benchmark("change_fail_rate", None))
+
+    def test_the_report_compares_each_service_and_warns_against_targets(self):
+        per_service = {"intake-service": dora.metrics([deployment(commits=[at(1, 2)])], [], days=30, end=END)}
+
+        text = dora.report({30: per_service}, END)
+
+        self.assertIn("Compared with DORA's 2025 survey", text)
+        self.assertIn("| intake-service | Between once per week and once per month (top 76%) |", text)
+        self.assertIn("not a target", text)
+
+
 if __name__ == "__main__":
     unittest.main()

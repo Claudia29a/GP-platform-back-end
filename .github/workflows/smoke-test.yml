@@ -4,6 +4,12 @@ name: smoke-test
 
 on:
   workflow_call:
+    inputs:
+      expected-version:
+        description: Extra feature nr 3 - the commit the front-end should now run (checked at /version.json); empty skips it
+        type: string
+        required: false
+        default: ''
   workflow_dispatch:
 
 permissions:
@@ -25,4 +31,5 @@ jobs:
           ACCOUNT_URL: ${{ vars.ACCOUNT_URL }}
           INTAKE_URL: ${{ vars.INTAKE_URL }}
           MESSAGING_URL: ${{ vars.MESSAGING_URL }}
+          EXPECTED_VERSION: ${{ inputs.expected-version }}
         run: python3 scripts/smoke_test.py | tee -a "$GITHUB_STEP_SUMMARY"

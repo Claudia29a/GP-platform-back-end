@@ -92,6 +92,46 @@ def metrics(deploys: list, stopped: list, days: int, end: datetime) -> Result:
     )
 
 
+# Extra feature nr 3: the answer levels of DORA's 2025 survey (2025 DORA State of AI-assisted Software Development,
+# figures 11-15, pages 20-21), best level first, each with the share of respondents at that level or better ("top %").
+# Each entry: (the worst value still in this level, the level's words, top %). Frequency is in deployments per week.
+DAY, WEEK, MONTH = timedelta(days=1), timedelta(weeks=1), timedelta(days=30)
+SURVEY_2025 = {
+    "frequency": [(14, "On demand (multiple deploys per day)", 16.2), (7, "Between once per hour and once per day", 22.7),
+                  (1, "Between once per day and once per week", 44.6), (12 / 52, "Between once per week and once per month", 76.1),
+                  (1 / 26, "Between once per month and once every six months", 96.4), (0, "Fewer than once per six months", 100.0)],
+    "lead_time": [(timedelta(hours=1), "Less than one hour", 9.4), (DAY, "Less than one day", 24.4),
+                  (WEEK, "Between one day and one week", 56.4), (MONTH, "Between one week and one month", 84.7),
+                  (6 * MONTH, "Between one month and six months", 98.0), (None, "More than six months", 100.0)],
+    "recovery": [(timedelta(hours=1), "Less than one hour", 21.3), (DAY, "Less than one day", 56.5),
+                 (WEEK, "Between one day and one week", 84.5), (MONTH, "Between one week and one month", 93.9),
+                 (6 * MONTH, "Between one month and six months", 98.8), (None, "More than six months", 100.0)],
+    "change_fail_rate": [(0.02, "0%-2%", 8.5), (0.04, "2%-4%", 16.7), (0.08, "4%-8%", 36.2), (0.16, "8%-16%", 62.2),
+                         (0.32, "16%-32%", 81.6), (0.64, "32%-64%", 94.1), (None, ">64%", 100.0)],
+    "rework_rate": [(0.02, "0%-2%", 6.9), (0.04, "2%-4%", 12.8), (0.08, "4%-8%", 26.5), (0.16, "8%-16%", 52.6),
+                    (0.32, "16%-32%", 77.3), (0.64, "32%-64%", 92.7), (None, ">64%", 100.0)],
+}
+
+
+def benchmark(metric: str, value) -> tuple | None:
+    """(level, top %) of a value in DORA's 2025 survey, or None when there is no value. Frequency counts down (more is
+    better), the others count up (less is better)."""
+    if value is None:
+        return None
+    for limit, words, top in SURVEY_2025[metric]:
+        if metric == "frequency":
+            if value >= limit:
+                return words, top
+        elif limit is None or value < limit:
+            return words, top
+    return None
+
+
+def compared(metric: str, value) -> str:
+    found = benchmark(metric, value)
+    return "n/a" if found is None else f"{found[0]} (top {round(found[1])}%)"
+
+
 def parse_time(text: str) -> datetime:
     return datetime.fromisoformat(text.replace("Z", "+00:00"))
 
@@ -165,6 +205,24 @@ def report(periods: dict, end: datetime) -> str:
                 f"| {percent(r.rework_rate)} | {duration(r.median_recovery_time)} | {r.stopped} | {r.re_runs} |"
             )
         lines.append("")
+    first = min(periods)
+    lines += [
+        f"## Compared with DORA's 2025 survey (last {first} days)",
+        "",
+        "Each number placed in the answer levels of DORA's 2025 survey of nearly 5,000 professionals; \"top 9%\" means 9% of",
+        "the respondents are at this level or better. It shows where CareBridge stands, and is not a target: DORA warns",
+        "that turning these metrics into goals invites gaming them (https://dora.dev/guides/dora-metrics/).",
+        "",
+        "| Service | Deployment frequency | Change lead time | Change fail rate | Deployment rework rate | Failed deployment recovery time |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for service, r in periods[first].items():
+        lines.append(
+            f"| {service} | {compared('frequency', r.per_week)} | {compared('lead_time', r.median_lead_time)} "
+            f"| {compared('change_fail_rate', r.change_fail_rate)} | {compared('rework_rate', r.rework_rate)} "
+            f"| {compared('recovery', r.median_recovery_time)} |"
+        )
+    lines.append("")
     lines += [
         "**How to read this:** a deployment is a successful `deploy` job on main. A deployment counts as failed when its smoke",
         f"test failed, or when the next deployment of that service came from a pull request labelled `{HOTFIX_LABEL}` (that pull",
