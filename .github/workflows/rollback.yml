@@ -4,6 +4,8 @@
 # Only safe when the database changes since that version were additive (the migration rule makes this the normal
 # case); across a maintenance release, restore the database instead (docs/deployment.md).
 name: rollback
+# Extra feature nr 4: the DORA report reads the app and the version from this name.
+run-name: rollback ${{ inputs.app }} to ${{ inputs.version }}
 
 on:
   workflow_dispatch:
