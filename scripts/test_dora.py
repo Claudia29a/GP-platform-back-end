@@ -116,6 +116,62 @@ class SmokeTestTest(unittest.TestCase):
         self.assertTrue(found.smoke_failed)
 
 
+def rollback(finished, version, service="intake-service"):
+    return dora.Rollback(service=service, finished=finished, version=version)
+
+
+class RollbackTest(unittest.TestCase):
+    """[unit] Extra feature nr 4, experiment 3: a release that production had to be rolled back from is a failed
+    deployment, also when no smoke test failed and no hotfix was deployed. A drill is not."""
+
+    def test_a_rollback_to_another_version_fails_the_deployment_before_it_and_ends_its_recovery(self):
+        deploys = [deployment(finished=at(3), sha="old"), deployment(finished=at(2), sha="broken")]
+
+        result = dora.metrics(deploys, [], days=30, end=END, rollbacks=[rollback(at(2) + timedelta(minutes=4), "old")])
+
+        self.assertEqual(result.change_fail_rate, 0.5)
+        self.assertEqual(result.median_recovery_time, timedelta(minutes=4))
+
+    def test_a_rollback_and_a_hotfix_of_one_release_count_once_with_the_quickest_recovery(self):
+        deploys = [deployment(finished=at(3), sha="old"), deployment(finished=at(2), sha="broken"),
+                   deployment(finished=at(2) + timedelta(minutes=20), sha="fixed", hotfix=True)]
+
+        result = dora.metrics(deploys, [], days=30, end=END, rollbacks=[rollback(at(2) + timedelta(minutes=4), "old")])
+
+        self.assertAlmostEqual(result.change_fail_rate, 1 / 3)
+        self.assertEqual(result.median_recovery_time, timedelta(minutes=4))
+
+    def test_a_drill_that_puts_the_same_version_back_is_no_failure(self):
+        deploys = [deployment(finished=at(3), sha="old"), deployment(finished=at(2), sha="good")]
+        drill = [rollback(at(2) + timedelta(minutes=2), "old"), rollback(at(2) + timedelta(minutes=5), "good")]
+
+        result = dora.metrics(deploys, [], days=30, end=END, rollbacks=drill)
+
+        self.assertEqual(result.change_fail_rate, 0)
+        self.assertIsNone(result.median_recovery_time)
+
+    def test_a_rollback_to_the_running_version_is_no_failure(self):
+        result = dora.metrics([deployment(finished=at(2), sha="good")], [], days=30, end=END,
+                              rollbacks=[rollback(at(1), "good")])
+
+        self.assertEqual(result.change_fail_rate, 0)
+
+    def test_the_app_and_version_come_from_the_run_name_or_else_from_the_log(self):
+        named = {"conclusion": "success", "updated_at": "2026-12-15T14:52:37Z",
+                 "display_title": "rollback frontend to ed0f718b3f4f5aa2a698ec2efbedf99a1c567063"}
+        unnamed = {"conclusion": "success", "updated_at": "2026-12-15T14:05:04Z", "display_title": "rollback"}
+        log = "2026-12-15T14:03:30.42Z   APP: intake-service\n2026-12-15T14:03:30.42Z   VERSION: 6c93b9d\n"
+
+        self.assertEqual(dora.rollback_from(named, ""),
+                         dora.Rollback("frontend", datetime(2026, 12, 15, 14, 52, 37, tzinfo=UTC), "ed0f718b3f4f5aa2a698ec2efbedf99a1c567063"))
+        self.assertEqual(dora.rollback_from(unnamed, log),
+                         dora.Rollback("intake-service", datetime(2026, 12, 15, 14, 5, 4, tzinfo=UTC), "6c93b9d"))
+
+    def test_a_failed_rollback_counts_for_nothing(self):
+        self.assertIsNone(dora.rollback_from({"conclusion": "failure", "updated_at": "2026-12-15T14:34:18Z",
+                                              "display_title": "rollback intake-service to 9d3b080"}, ""))
+
+
 class StoppedBeforeProductionTest(unittest.TestCase):
     """[unit] Runs on main that never reached production are counted, but are not failed deployments."""
 

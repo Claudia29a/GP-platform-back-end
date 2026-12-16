@@ -8,12 +8,16 @@ hand under Actions) shows the report on its run page; `scripts/dora.py` calculat
 | --- | --- | --- |
 | Deployment frequency (throughput) | The number of deployments over a period | Successful `deploy` jobs of runs on main, per service |
 | Change lead time (throughput) | From a commit in version control to deployed in production | For every commit of the pull request behind a deployment: deploy finished minus commit time; the median |
-| Failed deployment recovery time (throughput) | Time to recover from a deployment that needs immediate intervention | From the failed deployment to the `hotfix` deployment that repaired it |
-| Change fail rate (instability) | Share of deployments that need immediate intervention, such as a rollback or hotfix | Deployments whose smoke test failed right after the deploy (user story nr 16), or whose next deployment of that service came from a pull request labelled `hotfix` |
+| Failed deployment recovery time (throughput) | Time to recover from a deployment that needs immediate intervention | From the failed deployment to the rollback or the `hotfix` deployment that repaired it, whichever came first |
+| Change fail rate (instability) | Share of deployments that need immediate intervention, such as a rollback or hotfix | Deployments whose smoke test failed right after the deploy (user story nr 16), whose next deployment of that service came from a pull request labelled `hotfix`, or that production was rolled back from with the `rollback` workflow (extra feature nr 4). A drill that puts the same version back afterwards is not counted |
 | Deployment rework rate (instability) | Share of deployments that are unplanned, because of an incident in production | Deployments from a pull request labelled `hotfix` |
 
 **Label `hotfix`:** a pull request that repairs something that went wrong in production gets the label `hotfix` (it exists in
 both repositories). Without it, the instability metrics cannot see the repair.
+
+**Rollbacks (extra feature nr 4):** experiment 3 showed that a release repaired only by a rollback was not counted, because its
+smoke test was skipped and its hotfix never deployed. The report now also reads the runs of the `rollback` workflow:
+their name says the app and the version put back (older runs: their log).
 
 **Next to DORA:** "Stopped before production" counts runs on main that failed before deploying, for example when Maven
 Central refused a download; they never reached users, so they are not failed deployments. "Needed a re-run" counts

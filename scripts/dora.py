@@ -4,9 +4,10 @@ User story nr 14: CareBridge's DORA software delivery metrics, measured from Git
 Per service, as DORA advises, for the last 30 and 90 days:
 - Deployment frequency: successful `deploy` jobs of runs on main.
 - Change lead time: for every commit of the pull request behind a deployment, from the commit to the end of the deploy.
-- Change fail rate: deployments whose next deployment of the same service came from a pull request labelled `hotfix`.
+- Change fail rate: deployments whose next deployment of the same service came from a pull request labelled `hotfix`,
+  whose smoke test failed, or that production was rolled back from (extra feature nr 4).
 - Deployment rework rate: deployments that came from a pull request labelled `hotfix`.
-- Failed deployment recovery time: from the failed deployment to the hotfix deployment.
+- Failed deployment recovery time: from the failed deployment to the rollback or the next deployment, whichever came first.
 Also, outside DORA: runs on main that stopped before production, and runs that needed a re-run.
 
 Run locally:  GITHUB_TOKEN=$(gh auth token) python3 scripts/dora.py
@@ -16,6 +17,7 @@ The weekly workflow `dora-metrics.yml` runs it and shows the report on the run p
 import argparse
 import json
 import os
+import re
 import statistics
 import sys
 import urllib.parse
@@ -32,6 +34,10 @@ SERVICES = [
     (f"{OWNER}/GP-platform-front-end", "frontend.yml", "frontend"),
 ]
 DEPLOY_JOB = "deploy"
+# Extra feature nr 4: the rollback workflow, for every app. Its runs are named "rollback <app> to <version>"; older
+# runs, from before that name, show the app and the version in their log.
+ROLLBACK = (f"{OWNER}/GP-platform-back-end", "rollback.yml")
+ROLLBACK_NAME = re.compile(r"^rollback (\S+) to (\S+)$")
 HOTFIX_LABEL = "hotfix"
 
 
@@ -43,6 +49,13 @@ class Deployment:
     commit_times: list = field(default_factory=list)
     hotfix: bool = False
     smoke_failed: bool = False  # user story nr 16: the smoke test right after the deploy failed
+
+
+@dataclass
+class Rollback:
+    service: str
+    finished: datetime
+    version: str  # the commit that was put back
 
 
 @dataclass
@@ -64,20 +77,35 @@ class Result:
     re_runs: int
 
 
-def metrics(deploys: list, stopped: list, days: int, end: datetime) -> Result:
+def rolled_back_after(deployment: Deployment, rollbacks: list) -> timedelta | None:
+    """How long after `deployment` production was rolled back from it, or None. `rollbacks` are those of the same
+    service before its next deployment. A drill, where the same version is put back afterwards, is no failure."""
+    ordered = sorted(rollbacks, key=lambda r: r.finished)
+    away = next((r for r in ordered if r.version != deployment.sha), None)
+    if away is None or any(r.version == deployment.sha for r in ordered if r.finished > away.finished):
+        return None
+    return away.finished - deployment.finished
+
+
+def metrics(deploys: list, stopped: list, days: int, end: datetime, rollbacks: list = ()) -> Result:
     """The DORA metrics of one service over the `days` before `end`. `deploys` may reach back further, so a
-    deployment just before the period can still be matched with its hotfix."""
+    deployment just before the period can still be matched with its hotfix or rollback."""
     start = end - timedelta(days=days)
     ordered = sorted(deploys, key=lambda d: d.finished)
     in_period = [d for d in ordered if start <= d.finished <= end]
-    failed = 0
-    recoveries = []
-    for previous, current in zip(ordered, ordered[1:]):
-        broken = current.hotfix or previous.smoke_failed
-        if broken and start <= current.finished <= end:
-            recoveries.append(current.finished - previous.finished)
-        if broken and start <= previous.finished <= end:
-            failed += 1
+    recovery = {}  # failed deployment's place in `ordered` -> time until production was repaired
+    for i, previous in enumerate(ordered):
+        following = ordered[i + 1] if i + 1 < len(ordered) else None
+        times = []
+        if following and (following.hotfix or previous.smoke_failed):
+            times.append(following.finished - previous.finished)
+        before_next = [r for r in rollbacks if r.finished > previous.finished and (not following or r.finished < following.finished)]
+        if (rolled := rolled_back_after(previous, before_next)) is not None:
+            times.append(rolled)
+        if times:
+            recovery[i] = min(times)
+    failed = sum(1 for i in recovery if start <= ordered[i].finished <= end)
+    recoveries = [took for i, took in recovery.items() if start <= ordered[i].finished + took <= end]
     lead_times = [d.finished - commit for d in in_period for commit in d.commit_times]
     count = len(in_period)
     return Result(
@@ -156,6 +184,20 @@ def deployment_from(service: str, run: dict, jobs: list, pull: dict | None, comm
     )
 
 
+def rollback_from(run: dict, log: str) -> Rollback | None:
+    """A successful run of the rollback workflow, with the app and version from its name or else from its log."""
+    if run.get("conclusion") != "success":
+        return None
+    if named := ROLLBACK_NAME.match(run.get("display_title", "")):
+        app, version = named.groups()
+    else:
+        app, version = re.search(r"\bAPP: (\S+)", log), re.search(r"\bVERSION: (\S+)", log)
+        if not (app and version):
+            return None
+        app, version = app.group(1), version.group(1)
+    return Rollback(service=app, finished=parse_time(run["updated_at"]), version=version)
+
+
 def stopped_from(service: str, run: dict, jobs: list) -> Stopped | None:
     """A run on main that never deployed, or that deployed only after a re-run."""
     job = deploy_job(jobs)
@@ -226,7 +268,8 @@ def report(periods: dict, end: datetime) -> str:
     lines += [
         "**How to read this:** a deployment is a successful `deploy` job on main. A deployment counts as failed when its smoke",
         f"test failed, or when the next deployment of that service came from a pull request labelled `{HOTFIX_LABEL}` (that pull",
-        "request is the rework); the time until the next deployment is the recovery time. \"Stopped before production\" are runs on main that failed before deploying",
+        "request is the rework), or when production was rolled back from it (not a drill that put the same version back);",
+        "the time until the rollback or the next deployment, whichever came first, is the recovery time. \"Stopped before production\" are runs on main that failed before deploying",
         "(they never reached users, so they are not failed deployments); \"Needed a re-run\" deployed only after running again.",
     ]
     return "\n".join(lines)
@@ -261,6 +304,28 @@ class GitHub:
     def jobs(self, repo: str, run_id: int) -> list:
         return self.get(f"/repos/{repo}/actions/runs/{run_id}/jobs", per_page=100)["jobs"]
 
+    def text(self, path: str) -> str:
+        """A plain-text answer, such as a job log; the token is not sent on to where GitHub redirects."""
+        request = urllib.request.Request(f"https://api.github.com{path}")
+        if self.token:
+            request.add_unredirected_header("Authorization", f"Bearer {self.token}")
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return response.read().decode("utf-8", "replace")
+
+    def rollbacks(self, since: datetime) -> list:
+        repo, workflow = ROLLBACK
+        runs = self.get(f"/repos/{repo}/actions/workflows/{workflow}/runs", status="completed",
+                        created=f">={since:%Y-%m-%d}", per_page=100)["workflow_runs"]
+        found = []
+        for run in runs:
+            log = ""
+            if run.get("conclusion") == "success" and not ROLLBACK_NAME.match(run.get("display_title", "")):
+                job = next((j for j in self.jobs(repo, run["id"]) if j.get("name") == "rollback"), None)
+                log = self.text(f"/repos/{repo}/actions/jobs/{job['id']}/logs") if job else ""
+            if (rollback := rollback_from(run, log)) is not None:
+                found.append(rollback)
+        return found
+
     def pull_and_commits(self, repo: str, sha: str) -> tuple:
         pulls = self.get(f"/repos/{repo}/commits/{sha}/pulls")
         pull = next((p for p in pulls if p.get("merge_commit_sha") == sha), pulls[0] if pulls else None)
@@ -281,7 +346,10 @@ def collect(github: GitHub, since: datetime) -> tuple:
                 deploys[service].append(deployment_from(service, run, jobs, pull, commits))
             if (halt := stopped_from(service, run, jobs)) is not None:
                 stopped[service].append(halt)
-    return deploys, stopped
+    rollbacks = {}
+    for rollback in github.rollbacks(since):
+        rollbacks.setdefault(rollback.service, []).append(rollback)
+    return deploys, stopped, rollbacks
 
 
 def main() -> int:
@@ -292,8 +360,8 @@ def main() -> int:
     periods = args.days or [30, 90]
     end = datetime.now(timezone.utc)
     # A month extra, so a failed deployment just before the period still finds its hotfix.
-    deploys, stopped = collect(GitHub(os.environ.get("GITHUB_TOKEN")), end - timedelta(days=max(periods) + 30))
-    results = {days: {s: metrics(deploys[s], stopped[s], days, end) for s in deploys} for days in periods}
+    deploys, stopped, rollbacks = collect(GitHub(os.environ.get("GITHUB_TOKEN")), end - timedelta(days=max(periods) + 30))
+    results = {days: {s: metrics(deploys[s], stopped[s], days, end, rollbacks.get(s, [])) for s in deploys} for days in periods}
     print(report(results, end))
     if args.json:
         with open(args.json, "w", encoding="utf-8") as file:
