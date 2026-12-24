@@ -1,16 +1,33 @@
 # Dependabot proposes updates as pull requests, so they go through the same tests and quality gate.
+# Extra feature nr 1, rules learnt from the updates of 24 December 2026 (tested by scripts/test_dependabot_policy.py):
+# - small updates (minor, patch) come together in one pull request, so they are cheap to review;
+# - every major update comes alone, so one breaking update cannot block the others (front-end #15);
+# - security fixes come in their own group, so they are never stuck behind a version update;
+# - the Java version is upgraded by hand, in one pull request for all three places: the Gradle toolchain, the
+#   pipelines' setup-java and the Dockerfiles (back-end #7 and #8 changed only the Dockerfile, and the build failed).
+# Dependabot pull requests get their secrets from Settings > Secrets > Dependabot (SONAR_TOKEN), not from Actions.
 version: 2
 updates:
   - package-ecosystem: gradle
     directories: ['/intake-service', '/account-service', '/messaging-service']
     schedule: { interval: weekly }
-    open-pull-requests-limit: 3
-    groups: { all: { patterns: ['*'] } }
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch: { applies-to: version-updates, update-types: [minor, patch] }
+      security: { applies-to: security-updates, patterns: ['*'] }
   - package-ecosystem: docker
     directories: ['/intake-service', '/account-service', '/messaging-service']
     schedule: { interval: weekly }
-    open-pull-requests-limit: 2
+    open-pull-requests-limit: 3
+    groups:
+      minor-and-patch: { applies-to: version-updates, update-types: [minor, patch] }
+      security: { applies-to: security-updates, patterns: ['*'] }
+    ignore:
+      - dependency-name: eclipse-temurin
+        update-types: ['version-update:semver-major']
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: monthly }
-    groups: { all: { patterns: ['*'] } }
+    groups:
+      minor-and-patch: { applies-to: version-updates, update-types: [minor, patch] }
+      security: { applies-to: security-updates, patterns: ['*'] }
