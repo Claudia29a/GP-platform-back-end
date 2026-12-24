@@ -62,7 +62,7 @@ The pipeline grew with the project. Each step was added when a user story or fee
 
 | Part | Build | Result | Image |
 | --- | --- | --- | --- |
-| Account, Intake and Messaging Service | Gradle (Java 21, Spring Boot 4) | An executable jar, unpacked into layers | `eclipse-temurin:21-jre-alpine`, runs as a non-root user, with a class-data-sharing archive made during the build for faster cold starts |
+| Account, Intake and Messaging Service | Gradle (Java 25, Spring Boot 4) | An executable jar, unpacked into layers | `eclipse-temurin:25-jre-alpine`, runs as a non-root user, with a class-data-sharing archive made during the build for faster cold starts |
 | Front-end | `npm ci --ignore-scripts`, Angular build | Hashed JavaScript, CSS and the start page | `nginx-unprivileged` (Alpine), non-root, plus the page files of the previous release (user story 17) |
 
 Every Dockerfile has a build stage and a small runtime stage, so compilers and source code never reach production.
