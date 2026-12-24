@@ -1,0 +1,91 @@
+# Extra feature nr 4, teacher's feedback: the "break it on purpose" experiments, repeated automatically (chaos engineering).
+# Every Monday, and by hand: the whole platform starts in Docker on a GitHub runner (as in e2e.yml), then
+# scripts/chaos.py stops each database, stops each service and makes each service hang, one at a time, and checks that
+# the failure is reported, does not spread, and is repaired. A failed experiment fails the run, and GitHub emails the
+# repository owner. Production is not touched: see docs/chaos-engineering.md.
+name: chaos
+
+on:
+  schedule:
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+    inputs:
+      only:
+        description: Run only the experiments whose name contains this text (empty = all)
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  experiments:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      OWNER: ${{ github.repository_owner }}
+      # Test values only, as in e2e.yml.
+      GOOGLE_CLIENT_ID: ci-test-client.apps.googleusercontent.com
+      GP_EMAILS: e2e-gp@example.com
+      ASSISTANT_EMAILS: e2e-assistant@example.com
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/GP-platform-front-end
+          path: GP-platform-front-end
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: GP-platform-back-end
+          persist-credentials: false
+      - name: Make data keys and the gateway secret for this run
+        run: |
+          for name in INTAKE_DATA_KEY ACCOUNT_DATA_KEY MESSAGING_DATA_KEY GATEWAY_SECRET; do
+            value=$(openssl rand -base64 32)
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # The same cached images as the e2e tests; they are only for testing and never deployed.
+      - name: Build the Account Service image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: GP-platform-back-end/account-service
+          load: true
+          tags: gp-platform-back-end-account-service:latest
+          cache-from: type=gha,scope=account-service
+      - name: Build the Intake Service image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: GP-platform-back-end/intake-service
+          load: true
+          tags: gp-platform-back-end-intake-service:latest
+          cache-from: type=gha,scope=intake-service
+      - name: Build the Messaging Service image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: GP-platform-back-end/messaging-service
+          load: true
+          tags: gp-platform-back-end-messaging-service:latest
+          cache-from: type=gha,scope=messaging-service
+      - name: Build the front-end image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: GP-platform-front-end
+          load: true
+          tags: gp-platform-back-end-frontend:latest
+          cache-from: type=gha,scope=frontend
+      - name: Start the whole platform
+        working-directory: GP-platform-back-end
+        run: docker compose up -d --no-build --wait
+      - name: Run the chaos experiments
+        working-directory: GP-platform-back-end
+        env:
+          ONLY: ${{ inputs.only }}
+        run: |
+          site="http://localhost:$(docker compose port frontend 8080 | sed 's/.*://')"
+          python3 scripts/chaos.py --site "$site" ${ONLY:+--only "$ONLY"}
+      - name: Show the service logs
+        if: failure()
+        working-directory: GP-platform-back-end
+        run: docker compose logs --tail 80
