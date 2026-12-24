@@ -172,6 +172,123 @@ class RollbackTest(unittest.TestCase):
                                               "display_title": "rollback intake-service to 9d3b080"}, ""))
 
 
+class FailingRunsTest(unittest.TestCase):
+    """[unit] Extra feature nr 3, teacher's feedback: failing runs must be measured too, or the numbers look better
+    than they are. Every case comes from a real CareBridge run found when the report was validated."""
+
+    RUN = {"id": 7, "head_sha": "sha-7", "conclusion": "success", "run_attempt": 2, "updated_at": "2026-12-16T09:10:00Z",
+           "event": "push", "created_at": "2026-12-16T08:53:00Z"}
+    DEPLOY = {"id": 70, "name": "deploy", "conclusion": "success", "completed_at": "2026-12-16T09:01:00Z",
+              "steps": [{"name": "Deploy to Azure Container Apps", "conclusion": "success"}]}
+    SMOKE_OK = {"id": 71, "name": "smoke-test / smoke-test", "conclusion": "success"}
+    SMOKE_FAILED = {"id": 72, "name": "smoke-test / smoke-test", "conclusion": "failure"}
+
+    @staticmethod
+    def log(*rows):
+        return "".join(f"2026-12-16T09:02:00.0Z | {'✅' if ok else '❌'} | {name} | {detail} |\n" for ok, name, detail in rows)
+
+    def deployment(self, last, earlier=(), logs=None):
+        return dora.deployment_from("frontend", self.RUN, last, None, [], earlier=earlier, logs=logs or {})
+
+    def test_a_smoke_test_that_failed_before_a_re_run_still_counts(self):
+        logs = {72: self.log((False, "Front-end loads, with its security headers", "header x-frame-options missing or wrong"))}
+
+        found = self.deployment([self.DEPLOY, self.SMOKE_OK], earlier=[[self.DEPLOY, self.SMOKE_FAILED]], logs=logs)
+
+        self.assertTrue(found.smoke_failed)
+
+    def test_a_green_smoke_test_whose_report_shows_a_failed_check_counts(self):
+        # Before 15 December the job always ended green, because its output was piped into tee.
+        logs = {71: self.log((True, "Account Service is healthy", "ok"),
+                             (False, "Front-end loads, with its security headers", "header x-frame-options missing or wrong"))}
+
+        self.assertTrue(self.deployment([self.DEPLOY, self.SMOKE_OK], logs=logs).smoke_failed)
+
+    def test_checks_that_failed_only_because_another_app_was_stopped_are_counted_apart(self):
+        logs = {72: self.log((True, "Front-end loads, with its security headers", "ok"),
+                             (False, "Account Service is healthy", dora.smoke_test.STOPPED))}
+
+        found = self.deployment([self.DEPLOY, self.SMOKE_FAILED], logs=logs)
+
+        self.assertFalse(found.smoke_failed)
+        self.assertTrue(found.smoke_blocked)
+
+    def test_a_failed_smoke_job_without_a_readable_report_counts_as_failed(self):
+        self.assertTrue(self.deployment([self.DEPLOY, self.SMOKE_FAILED], logs={}).smoke_failed)
+
+    def test_a_deploy_that_failed_at_the_azure_step_is_a_failed_deployment(self):
+        failed = dict(self.DEPLOY, conclusion="failure", completed_at="2026-12-16T08:58:00Z",
+                      steps=[{"name": "Deploy to Azure Container Apps", "conclusion": "failure"}])
+
+        alone = self.deployment([failed])
+        then_fixed = self.deployment([self.DEPLOY], earlier=[[failed]])
+
+        self.assertFalse(alone.deployed)
+        self.assertTrue(alone.deploy_failed)
+        self.assertTrue(then_fixed.deployed and then_fixed.deploy_failed)
+
+    def test_a_deploy_that_failed_before_reaching_azure_is_no_deployment(self):
+        # 7 October: the Azure login failed, so nothing reached production; the run counts as stopped before production.
+        login = dict(self.DEPLOY, conclusion="failure", steps=[{"name": "Run azure/login@v3", "conclusion": "failure"}])
+
+        self.assertIsNone(self.deployment([login]))
+
+    def test_failed_deployments_count_in_the_fail_rate_but_not_in_the_frequency(self):
+        ok = deployment(finished=at(3), sha="ok")
+        broken = dora.Deployment(service="intake-service", finished=at(2), sha="broken", deployed=False, deploy_failed=True)
+        fixed = deployment(finished=at(2) + timedelta(minutes=6), sha="fixed")
+
+        result = dora.metrics([ok, broken, fixed], [], days=28, end=END)
+
+        self.assertEqual(result.deployments, 2)
+        self.assertAlmostEqual(result.change_fail_rate, 1 / 3)
+        self.assertEqual(result.median_recovery_time, timedelta(minutes=6))
+
+    def test_a_deploy_that_failed_and_then_passed_in_a_re_run_recovers_at_the_re_run(self):
+        both = dora.Deployment(service="frontend", finished=at(2), sha="x", deploy_failed=True,
+                               failed_at=at(2) - timedelta(minutes=9))
+
+        result = dora.metrics([both], [], days=28, end=END)
+
+        self.assertEqual(result.change_fail_rate, 1)
+        self.assertEqual(result.median_recovery_time, timedelta(minutes=9))
+
+    def test_a_rollback_run_that_failed_at_the_azure_step_is_a_failed_deployment(self):
+        # Extra feature nr 4, experiment 3, the proof: a broken version deployed by the rollback workflow.
+        run = {"conclusion": "failure", "updated_at": "2026-12-15T14:34:18Z", "display_title": "rollback intake-service to 9d3b080"}
+        jobs = [{"name": "rollback", "conclusion": "failure", "completed_at": "2026-12-15T14:34:10Z",
+                 "steps": [{"name": "Deploy the earlier version", "conclusion": "failure"}]}]
+
+        found = dora.failed_rollback_from(run, jobs, "")
+
+        self.assertEqual((found.service, found.sha, found.deployed, found.deploy_failed), ("intake-service", "9d3b080", False, True))
+        self.assertIsNone(dora.failed_rollback_from(run, [dict(jobs[0], steps=[{"name": "Check the app and the version", "conclusion": "failure"}])], ""))
+
+    def test_the_deploy_steps_the_report_looks_for_exist_in_every_pipeline(self):
+        workflows = Path(__file__).parent.parent / ".github" / "workflows"
+        for name in ("account-service.yml", "intake-service.yml", "messaging-service.yml"):
+            with self.subTest(workflow=name):
+                self.assertIn(f"- name: {dora.DEPLOY_STEP}", (workflows / name).read_text(encoding="utf-8"))
+        self.assertIn(f"- name: {dora.ROLLBACK_STEP}", (workflows / "rollback.yml").read_text(encoding="utf-8"))
+
+    def test_the_list_of_runs_says_when_a_deployment_was_rolled_back(self):
+        old, broken = deployment(finished=at(3), sha="old"), deployment(finished=at(2), sha="broken")
+
+        rolled = dora.rolled_back([old, broken], [rollback(at(2) + timedelta(minutes=4), "old")])
+
+        self.assertEqual(rolled, [broken])
+        self.assertIn("rolled back", dora.counted_as(broken, None, rolled_back=True))
+
+    def test_the_report_lists_every_run_and_how_it_was_counted(self):
+        ledger = [("frontend", "https://github.com/x/runs/7", at(1), "deployment; smoke test blocked by a stopped app")]
+        per_service = {"frontend": dora.metrics([deployment(service="frontend")], [], days=30, end=END)}
+
+        text = dora.report({30: per_service}, END, ledger)
+
+        self.assertIn("https://github.com/x/runs/7", text)
+        self.assertIn("smoke test blocked by a stopped app", text)
+
+
 class StoppedBeforeProductionTest(unittest.TestCase):
     """[unit] Runs on main that never reached production are counted, but are not failed deployments."""
 
