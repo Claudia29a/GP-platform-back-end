@@ -125,7 +125,9 @@ gh api -X POST repos/Claudia29a/GP-platform-back-end/rulesets --input .github/ru
 **More controls in the pipeline itself:**
 
 - **Pinned actions.** Every GitHub Action is pinned to a full commit hash and Trivy to an image digest, so a moved tag
-  cannot change what runs. Dependabot proposes updates monthly, through the same pipeline.
+  cannot change what runs. Dependabot proposes updates (actions monthly, packages and images weekly), through the same
+  pipeline: small updates grouped, each major update alone, security fixes in their own group. Java and Node major
+  versions are upgraded by hand, because each is set in several places (`.github/dependabot.yml`).
 - **Least privilege.** The default token of both repositories is read-only; only the deploy job may write packages and
   ask for an Azure login token.
 - **No passwords for Azure.** The deploy logs in with OpenID Connect through a managed identity that only has rights on
