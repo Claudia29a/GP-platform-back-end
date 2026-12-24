@@ -1,0 +1,33 @@
+# User story nr 13 (ADR-015): the apps sleep when nobody uses them, so nothing runs on a timer. Once a day this job
+# wakes the Messaging Service; as it starts, it sends the reminders for appointments within the next 24 hours.
+# 16:00 UTC is 17:00 in Dutch winter time and 18:00 in summer time, after the practice closes.
+name: wake-for-reminders
+
+on:
+  schedule:
+    - cron: '0 16 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  wake:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Wake the Messaging Service so it sends tomorrow's reminders
+        env:
+          MESSAGING_URL: ${{ vars.MESSAGING_URL }}
+        run: |
+          if [ -z "$MESSAGING_URL" ]; then
+            echo "::warning::The repository variable MESSAGING_URL is not set, so no service was woken."
+            exit 0
+          fi
+          for attempt in 1 2 3 4 5 6; do
+            status=$(curl -s -o /dev/null -w '%{http_code}' --max-time 60 "$MESSAGING_URL/actuator/health" || true)
+            if [ "$status" = "200" ]; then
+              echo "The Messaging Service is awake; it sends the reminders within a minute."
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "::warning::The Messaging Service did not wake up (it may have been stopped by hand), so no reminders were sent today."

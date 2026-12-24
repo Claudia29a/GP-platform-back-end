@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -52,6 +53,19 @@ public class AppointmentController {
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void cancel(@PathVariable UUID id, @AuthenticationPrincipal Jwt token) {
 		service.cancel(id, currentUserResolver.resolve(token), bearer(token));
+	}
+
+	/** User story nr 13: staff move an appointment to another free time. */
+	@PutMapping("/appointments/{id}")
+	public AppointmentResponse move(@PathVariable UUID id, @Valid @RequestBody BookRequest request, @AuthenticationPrincipal Jwt token) {
+		return AppointmentResponse.from(service.move(id, request.start(), currentUserResolver.resolve(token)), calendar);
+	}
+
+	/** User story nr 13: the new, verified address from the token goes on the patient's appointments. */
+	@PutMapping("/me/appointments/email")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void updateMyEmail(@AuthenticationPrincipal Jwt token) {
+		service.updateMyEmail(currentUserResolver.resolve(token));
 	}
 
 	@GetMapping("/appointments")

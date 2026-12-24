@@ -1,0 +1,183 @@
+{
+  "version": "Notebook/1.0",
+  "items": [
+    {
+      "type": 1,
+      "content": {
+        "json": "# CareBridge observability\nUser story nr 15 (ADR-016). Everything below comes from the structured log lines of the three services in this Log Analytics workspace: **metrics** (requests per route and result, every minute), **traces** (one line per span, with trace ID and parent) and **logs** (with the trace ID of the request). Health checks are left out. Pick a trace ID from *Slowest requests* and paste it under *Trace ID* to follow one request through all services."
+      },
+      "name": "intro"
+    },
+    {
+      "type": 9,
+      "name": "parameters",
+      "content": {
+        "version": "KqlParameterItem/1.0",
+        "parameters": [
+          {
+            "id": "time",
+            "version": "KqlParameterItem/1.0",
+            "name": "TimeRange",
+            "label": "Time range",
+            "type": 4,
+            "isRequired": true,
+            "value": {
+              "durationMs": 86400000
+            },
+            "typeSettings": {
+              "selectableValues": [
+                {
+                  "durationMs": 3600000
+                },
+                {
+                  "durationMs": 86400000
+                },
+                {
+                  "durationMs": 604800000
+                },
+                {
+                  "durationMs": 2592000000
+                }
+              ]
+            }
+          },
+          {
+            "id": "trace",
+            "version": "KqlParameterItem/1.0",
+            "name": "TraceId",
+            "label": "Trace ID",
+            "type": 1,
+            "value": ""
+          }
+        ]
+      }
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "## Metrics"
+      },
+      "name": "metrics-heading"
+    },
+    {
+      "type": 3,
+      "name": "requests",
+      "content": {
+        "version": "KqlItem/1.0",
+        "title": "Requests per service",
+        "query": "ContainerAppConsoleLogs_CL\n| where TimeGenerated {TimeRange}\n| extend d = parse_json(Log_s)\n| extend Service = tostring(d.service.name)\n| where tostring(d.event) == \"metric\" and tostring(d.metric) == \"http.server.requests\"\n| extend Method = tostring(d.method), Route = tostring(d.uri), Status = tostring(d.status), Requests = tolong(d[\"count\"]), TotalMs = todouble(d.totalMs), MaxMs = todouble(d.maxMs)\n| summarize Requests = sum(Requests) by bin(TimeGenerated, 1h), Service\n| render timechart",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "timechart"
+      }
+    },
+    {
+      "type": 3,
+      "name": "errors",
+      "content": {
+        "version": "KqlItem/1.0",
+        "title": "Errors per service",
+        "query": "ContainerAppConsoleLogs_CL\n| where TimeGenerated {TimeRange}\n| extend d = parse_json(Log_s)\n| extend Service = tostring(d.service.name)\n| where tostring(d.event) == \"metric\" and tostring(d.metric) == \"http.server.requests\"\n| extend Method = tostring(d.method), Route = tostring(d.uri), Status = tostring(d.status), Requests = tolong(d[\"count\"]), TotalMs = todouble(d.totalMs), MaxMs = todouble(d.maxMs)\n| summarize Requests = sum(Requests), ServerErrors = sumif(Requests, Status startswith \"5\"), ClientErrors = sumif(Requests, Status startswith \"4\") by Service\n| extend ServerErrorRate = strcat(round(100.0 * ServerErrors / Requests, 1), \" %\")\n| order by Service asc",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 3,
+      "name": "routes",
+      "content": {
+        "version": "KqlItem/1.0",
+        "title": "Slowest routes (average and longest time)",
+        "query": "ContainerAppConsoleLogs_CL\n| where TimeGenerated {TimeRange}\n| extend d = parse_json(Log_s)\n| extend Service = tostring(d.service.name)\n| where tostring(d.event) == \"metric\" and tostring(d.metric) == \"http.server.requests\"\n| extend Method = tostring(d.method), Route = tostring(d.uri), Status = tostring(d.status), Requests = tolong(d[\"count\"]), TotalMs = todouble(d.totalMs), MaxMs = todouble(d.maxMs)\n| summarize Requests = sum(Requests), AverageMs = round(sum(TotalMs) / sum(Requests), 1), LongestMs = round(max(MaxMs), 1) by Service, Method, Route\n| top 15 by AverageMs",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 3,
+      "name": "events",
+      "content": {
+        "version": "KqlItem/1.0",
+        "title": "CareBridge events",
+        "query": "let events = datatable(Method:string, Route:string, Status:string, Event:string) [\n    \"POST\", \"/intakes\", \"201\", \"Questions sent\",\n    \"POST\", \"/login\", \"200\", \"Sign-ins with email\",\n    \"POST\", \"/accounts\", \"201\", \"Accounts created\",\n    \"POST\", \"/accounts/verify\", \"200\", \"Email addresses confirmed\",\n    \"POST\", \"/accounts/password/reset\", \"200\", \"Passwords reset\",\n    \"POST\", \"/accounts/me/email/confirm\", \"200\", \"Email addresses changed\",\n    \"POST\", \"/questions/{questionId}/replies\", \"201\", \"Replies sent\",\n    \"POST\", \"/replies/{replyId}/appointment\", \"201\", \"Appointments booked\",\n    \"PUT\", \"/appointments/{id}\", \"200\", \"Appointments moved\",\n    \"DELETE\", \"/appointments/{id}\", \"204\", \"Appointments cancelled\"\n];\nContainerAppConsoleLogs_CL\n| where TimeGenerated {TimeRange}\n| extend d = parse_json(Log_s)\n| extend Service = tostring(d.service.name)\n| where tostring(d.event) == \"metric\" and tostring(d.metric) == \"http.server.requests\"\n| extend Method = tostring(d.method), Route = tostring(d.uri), Status = tostring(d.status), Requests = tolong(d[\"count\"]), TotalMs = todouble(d.totalMs), MaxMs = todouble(d.maxMs)\n| join kind=inner events on Method, Route, Status\n| summarize Count = sum(Requests) by Event\n| order by Count desc",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "barchart"
+      }
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "## Traces"
+      },
+      "name": "traces-heading"
+    },
+    {
+      "type": 3,
+      "name": "slowest",
+      "content": {
+        "version": "KqlItem/1.0",
+        "title": "Slowest requests (copy a trace ID)",
+        "query": "ContainerAppConsoleLogs_CL\n| where TimeGenerated {TimeRange}\n| extend d = parse_json(Log_s)\n| extend Service = tostring(d.service.name)\n| where tostring(d.event) == \"span\"\n| extend TraceId = tostring(d.traceId), SpanId = tostring(d.spanId), ParentSpanId = tostring(d.parentSpanId), Name = tostring(d.name), Kind = tostring(d.kind), Method = tostring(d.method), Route = tostring(d.uri), Status = tostring(d.status), DurationMs = round(todouble(d.durationMs), 1), Failed = tobool(d.failed)\n| where Kind == \"SERVER\"\n| project TimeGenerated, Service, Request = strcat(Method, \" \", Route), Status, DurationMs, TraceId\n| top 20 by DurationMs",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 3,
+      "name": "trace",
+      "content": {
+        "version": "KqlItem/1.0",
+        "title": "The chosen trace, step by step",
+        "query": "ContainerAppConsoleLogs_CL\n| where TimeGenerated {TimeRange}\n| extend d = parse_json(Log_s)\n| extend Service = tostring(d.service.name)\n| where tostring(d.event) == \"span\"\n| extend TraceId = tostring(d.traceId), SpanId = tostring(d.spanId), ParentSpanId = tostring(d.parentSpanId), Name = tostring(d.name), Kind = tostring(d.kind), Method = tostring(d.method), Route = tostring(d.uri), Status = tostring(d.status), DurationMs = round(todouble(d.durationMs), 1), Failed = tobool(d.failed)\n| where TraceId == \"{TraceId}\"\n| project TimeGenerated, Service, Name, Kind, Request = strcat(Method, \" \", Route), Status, DurationMs, Failed, SpanId, ParentSpanId\n| order by TimeGenerated asc",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "## Logs"
+      },
+      "name": "logs-heading"
+    },
+    {
+      "type": 3,
+      "name": "trace-logs",
+      "content": {
+        "version": "KqlItem/1.0",
+        "title": "Log lines of the chosen trace",
+        "query": "ContainerAppConsoleLogs_CL\n| where TimeGenerated {TimeRange}\n| extend d = parse_json(Log_s)\n| extend Service = tostring(d.service.name)\n| where tostring(d.traceId) == \"{TraceId}\" and tostring(d.event) != \"span\"\n| project TimeGenerated, Service, Level = tostring(d.log.level), Logger = tostring(d.log.logger), Message = tostring(d.message)\n| order by TimeGenerated asc",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 3,
+      "name": "warnings",
+      "content": {
+        "version": "KqlItem/1.0",
+        "title": "Warnings and errors",
+        "query": "ContainerAppConsoleLogs_CL\n| where TimeGenerated {TimeRange}\n| extend d = parse_json(Log_s)\n| extend Service = tostring(d.service.name)\n| where tostring(d.log.level) in (\"WARN\", \"ERROR\")\n| project TimeGenerated, Service, Level = tostring(d.log.level), Logger = tostring(d.log.logger), Message = tostring(d.message), TraceId = tostring(d.traceId)\n| order by TimeGenerated desc\n| take 50",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table"
+      }
+    }
+  ],
+  "isLocked": false,
+  "fallbackResourceIds": []
+}

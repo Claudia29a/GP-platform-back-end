@@ -10,6 +10,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -106,13 +107,56 @@ class AppointmentControllerTest {
 	}
 
 	@Test
-	void staffCannotBookOrCancelForAPatient() throws Exception {
+	void staffCannotBookForAPatient() throws Exception {
 		mockMvc.perform(post("/replies/" + REPLY + "/appointment").with(assistant)
 						.contentType(MediaType.APPLICATION_JSON).content("{\"start\": \"2026-12-01T09:00:00Z\"}"))
 				.andExpect(status().isForbidden());
-		mockMvc.perform(delete("/appointments/" + UUID.randomUUID()).with(assistant)).andExpect(status().isForbidden());
 		verify(service, never()).book(any(), any(), any(), any());
-		verify(service, never()).cancel(any(), any(), any());
+	}
+
+	/** User story nr 13 AC1 TAC1: staff move an appointment to another free time. */
+	@Test
+	void staffMoveAnAppointment() throws Exception {
+		UUID id = UUID.randomUUID();
+		when(service.move(eq(id), eq(Instant.parse("2026-12-02T13:00:00Z")), any())).thenReturn(
+				new Appointment(REPLY, QUESTION, "hash", "Anna de Vries", Instant.parse("2026-12-02T13:00:00Z"), Instant.parse("2026-11-30T14:00:00Z")));
+
+		mockMvc.perform(put("/appointments/" + id).with(assistant).contentType(MediaType.APPLICATION_JSON).content("{\"start\": \"2026-12-02T13:00:00Z\"}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.day").value("Wednesday 2 December 2026"))
+				.andExpect(jsonPath("$.time").value("14:00"));
+	}
+
+	/** User story nr 13 AC6: a patient cannot move an appointment, not even their own. */
+	@Test
+	void patientsCannotMoveAppointments() throws Exception {
+		mockMvc.perform(put("/appointments/" + UUID.randomUUID()).with(anna).contentType(MediaType.APPLICATION_JSON).content("{\"start\": \"2026-12-02T13:00:00Z\"}"))
+				.andExpect(status().isForbidden());
+		verify(service, never()).move(any(), any(), any());
+	}
+
+	/** User story nr 13 AC2 TAC1: staff can cancel too. */
+	@Test
+	void staffCancelAnAppointment() throws Exception {
+		UUID id = UUID.randomUUID();
+
+		mockMvc.perform(delete("/appointments/" + id).with(assistant)).andExpect(status().isNoContent());
+
+		verify(service).cancel(eq(id), any(), eq("Bearer token"));
+	}
+
+	/** User story nr 13 TAC2: the new, verified address goes on the patient's appointments. */
+	@Test
+	void aPatientCopiesTheirNewAddressOntoTheirAppointments() throws Exception {
+		mockMvc.perform(put("/me/appointments/email").with(anna)).andExpect(status().isNoContent());
+		verify(service).updateMyEmail(any());
+
+		mockMvc.perform(put("/me/appointments/email").with(assistant)).andExpect(status().isForbidden());
+		mockMvc.perform(put("/me/appointments/email").with(jwt().jwt(token -> token.tokenValue("token").subject("account-x").claim("name", "X")
+								.claim("email", "x@example.com").claim("email_verified", false))
+						.authorities(this::currentUserResolverAuthorities)))
+				.andExpect(status().isForbidden());
+		verify(service, org.mockito.Mockito.times(1)).updateMyEmail(any());
 	}
 
 	@Test
@@ -151,9 +195,12 @@ class AppointmentControllerTest {
 		verify(service, never()).onDay(any());
 	}
 
+	/** User story nr 13 TAC1: staff see the free times too, to move an appointment; an unreadable day is refused. */
 	@Test
-	void staffDoNotNeedTheFreeTimesAndAnUnreadableDayIsRefused() throws Exception {
-		mockMvc.perform(get("/appointments/free").with(assistant)).andExpect(status().isForbidden());
+	void staffSeeTheFreeTimesAndAnUnreadableDayIsRefused() throws Exception {
+		when(service.free()).thenReturn(List.of(TUESDAY_TEN));
+
+		mockMvc.perform(get("/appointments/free").with(assistant)).andExpect(status().isOk()).andExpect(jsonPath("$[0].time").value("10:00"));
 		mockMvc.perform(get("/appointments").param("day", "1 December").with(assistant)).andExpect(status().isBadRequest());
 	}
 

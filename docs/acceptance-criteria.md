@@ -1,6 +1,8 @@
 # Acceptance criteria and their proof
 
-Every criterion from the user stories, and what proves it. The stories are numbered in the order of the user story document.
+Every criterion from the user stories, and what proves it.
+
+**Numbering:** "Story 1" to "Story 12" below use this file's older numbering; from "User story nr 8" on, the numbers are those of the User Story document and of the commit messages. Stories 1 to 5 are the same in both. Story 7 here is user story 6 (email verification) and Story 12 here is user story 7 (the doctor replies). Stories 6, 8, 9, 10 and 11 here (privacy and consent, my data and the access log, stricter sign-up, faster start, GDPR leftovers) are quality and GDPR work without a number in the User Story document.
 
 **How the pipeline proves them:** on every push and pull request, the pipelines run the automated tests, then start the whole platform and run the end-to-end tests in a real browser. The deploy job only runs when everything passed. Each run page on GitHub shows an acceptance report, and the full report is attached to the run as `e2e-report`.
 
@@ -278,3 +280,128 @@ appointments live in the Messaging Service, which already keeps the invitation. 
 
 Also: after signing in, a link from an email (such as the booking link) now opens the page it pointed to, and only
 pages of CareBridge itself (`unit` auth.guards.spec · `e2e` User story nr 10 AC1 AC2 AC5).
+
+## User story nr 11: change the email address
+
+Risk class A (BDTM): damage high, because an account could be taken over or health notifications could go to
+someone else's address; chance medium, because of codes, three services and the stored copies of the address.
+Only email and password accounts; a Google account's address belongs to Google.
+
+| Criterion | Proof |
+| --- | --- |
+| AC1 a code goes to the new address after the current password | `e2e` User story nr 11 AC1 AC2 AC3 AC5 · `component` change-email.spec · `unit` EmailChangeServiceTest, CodeMailerTest, my-data.service.spec |
+| AC2 the right code changes the address; the patient stays signed in | `e2e` User story nr 11 AC1 AC2 AC3 AC5 · `api` AccountControllerTest · `integration` AccountServiceIntegrationTest · `component` change-email.spec |
+| AC3 nothing changes before the code; a wrong or expired code gets a message; a new code can be sent | `e2e` User story nr 11 AC1 AC2 AC3 AC5 · `unit` EmailChangeServiceTest · `component` change-email.spec |
+| AC4 a wrong password, an invalid or taken address, or a domain without mail servers is refused without a code | `e2e` User story nr 11 AC4 · `unit` EmailChangeServiceTest · `api` AccountControllerTest · `component` change-email.spec |
+| AC5 the old address is told, without the new address or health details | `e2e` User story nr 11 AC1 AC2 AC3 AC5 · `unit` CodeMailerTest |
+| AC6 the practice's emails go to the new address, also for older questions | `e2e` User story nr 11 AC6 · `api` MyDataControllerTest · `integration` IntakeRepositoryTest · `unit` MyDataServiceTest |
+| AC7 a Google account is told its address is managed by Google | `component` change-email.spec |
+| TAC1 two endpoints; a 6-digit code, hashed, 15 minutes, 5 tries; one new code a minute and the shared hourly limit | `unit` EmailChangeServiceTest · `api` AccountControllerTest |
+| TAC2 the address is stored encrypted with a new lookup hash | `integration` AccountServiceIntegrationTest |
+| TAC3 the Intake Service takes the new address from the verified token only | `api` MyDataControllerTest · `integration` IntakeRepositoryTest |
+| TAC4 the role follows the new verified address, which needs its code | `unit` EmailChangeServiceTest · `integration` AccountServiceIntegrationTest |
+| TAC5 no address or code in the log; a failed notice does not stop the change | `unit` EmailChangeServiceTest, CodeMailerTest |
+
+## User story nr 12: forgot password
+
+Risk class A (BDTM): damage high, because whoever gets through this flow owns the account and its health questions;
+chance medium, because the codes and limits already existed but the flow is new.
+
+| Criterion | Proof |
+| --- | --- |
+| AC1 "Forgot your password?" on the sign-in page; type the address and send a code | `e2e` User story nr 12 AC1 AC3 AC5 AC6 · `component` sign-in.spec, forgot-password.spec · `unit` account-api.service.spec |
+| AC2 the same message for every address | `e2e` User story nr 12 AC2 AC7 · `api` AccountControllerTest · `component` forgot-password.spec |
+| AC3 the right code and a good password change it and sign the patient in | `e2e` User story nr 12 AC1 AC3 AC5 AC6 · `api` AccountControllerTest · `integration` AccountServiceIntegrationTest · `component` forgot-password.spec |
+| AC4 a wrong or expired code, a weak or repeated-wrong password: a clear message and no change; a new code can be sent | `e2e` User story nr 12 AC4 · `unit` PasswordResetServiceTest · `component` forgot-password.spec |
+| AC5 the old password stops working and a lock ends | `e2e` User story nr 12 AC1 AC3 AC5 AC6, AC5 · `unit` PasswordResetServiceTest · `integration` AccountServiceIntegrationTest |
+| AC6 an email that the password was changed, without the password | `e2e` User story nr 12 AC1 AC3 AC5 AC6 · `unit` CodeMailerTest |
+| AC7 no code for an address without an account | `e2e` User story nr 12 AC2 AC7 · `unit` PasswordResetServiceTest |
+| TAC1 always 202; a hashed 6-digit code, 15 minutes, 5 tries; one code a minute and the shared hourly limit | `unit` PasswordResetServiceTest · `api` AccountControllerTest |
+| TAC2 the rules checked by the back-end too; only a BCrypt hash; the same 400 for every wrong code | `unit` PasswordResetServiceTest · `api` AccountControllerTest · `integration` AccountServiceIntegrationTest |
+| TAC3 a correct code also confirms the address | `unit` PasswordResetServiceTest |
+| TAC4 no address, code or password in the log; a failed email does not stop the change | `unit` PasswordResetServiceTest, CodeMailerTest |
+| TAC5 an existing session ends within an hour at the latest | Documented in `docs/gdpr-checklist.md` (Passwords) |
+
+## User story nr 13: the practice moves or cancels appointments, and reminders
+
+Risk class A (BDTM): damage high, because a patient could miss care or come at the wrong time; chance high, because
+of a scheduled job, emails and two people changing the same time. The appointment keeps the patient's email address,
+encrypted, for emails without a signed-in patient. Reminders run in the Messaging Service; a daily GitHub Actions job
+wakes it (ADR-015).
+
+| Criterion | Proof |
+| --- | --- |
+| AC1 staff move an appointment to another free time, on the question page and in the Appointments list | `e2e` User story nr 13 AC1 AC3 · `component` appointment-actions.spec, intake-detail.spec, appointments-list.spec · `api` AppointmentControllerTest · `unit` AppointmentServiceTest, appointment.service.spec |
+| AC2 staff cancel after confirming; the patient can choose a new time | `e2e` User story nr 13 AC2 AC3 · `component` appointment-actions.spec · `api` AppointmentControllerTest · `unit` AppointmentServiceTest |
+| AC3 the patient gets an email with the old and new time, or the cancellation, without health details | `e2e` User story nr 13 AC1 AC3, AC2 AC3 · `unit` ReplyNotifierTest |
+| AC4 a reminder one to two days before, once (two days since extra feature nr 4, ADR-015); a moved appointment gets a new one; booked within two days, the confirmation is the reminder | `unit` AppointmentServiceTest, ReplyNotifierTest · `integration` AppointmentRepositoryTest |
+| AC5 moving to a time just taken gives the clear conflict and changes nothing | `e2e` User story nr 13 AC5 AC6 · `integration` AppointmentRepositoryTest · `unit` AppointmentServiceTest · `component` appointment-actions.spec |
+| AC6 patients cannot move; staff cannot book | `e2e` User story nr 13 AC5 AC6 · `api` AppointmentControllerTest · `unit` AppointmentServiceTest |
+| TAC1 `PUT /appointments/{id}` for staff; free times and `DELETE` for staff too | `api` AppointmentControllerTest |
+| TAC2 the email address stored encrypted (V5); after an email change it follows the verified token | `api` AppointmentControllerTest · `integration` AppointmentRepositoryTest · `unit` AppointmentServiceTest, my-data.service.spec |
+| TAC3 the reminder job at start-up and every hour; only appointments within two days without a reminder | `unit` AppointmentServiceTest · `integration` AppointmentRepositoryTest |
+| TAC4 a daily GitHub Actions job wakes the service | `.github/workflows/wake-for-reminders.yml`, ADR-015 |
+| TAC5 a failed email keeps the change; a failed reminder is tried again | `unit` AppointmentServiceTest |
+
+## User story nr 14: DORA metrics
+
+Risk class C (BDTM): a wrong report affects no patient and no data; damage low, chance medium. So: unit tests on the
+calculations and a manual check of one deployment against GitHub (the Messaging Service release of user story 13:
+three commits, deployed 2.8 to 2.9 hours later). How it is measured: `docs/dora-metrics.md`.
+
+| Criterion | Proof |
+| --- | --- |
+| AC1 the five DORA metrics per service, for the last 30 and 90 days | `unit` test_dora.py (DeploymentFrequencyTest, ChangeLeadTimeTest, InstabilityTest) · `manual` check against GitHub |
+| AC2 runs that stopped before production or needed a re-run are counted apart, not as failed deployments | `unit` test_dora.py (StoppedBeforeProductionTest, FromGitHubTest) |
+| AC3 a weekly report on the workflow's run page, and on request | `.github/workflows/dora-metrics.yml` · `unit` test_dora.py (ReportTest) |
+| TAC1 repairs are recognised by the `hotfix` label on the pull request | `unit` test_dora.py (InstabilityTest, FromGitHubTest) |
+
+## User story nr 15: observability (logs, metrics and traces)
+
+Risk class A (BDTM): telemetry that leaks personal data would do high damage (own rule: privacy is always A); chance
+low to medium, because the fields are listed and tested. Built into the services, all in Log Analytics (ADR-016),
+after the Application Insights agent was measured to make cold starts three times slower. How to use it:
+`docs/observability.md`.
+
+| Criterion | Proof |
+| --- | --- |
+| AC1 structured JSON logs with the trace ID of the request | `integration` ObservabilityIntegrationTest (all three services) |
+| AC2 every request is traced; a span line per step, with trace ID, parent and duration | `integration` ObservabilityIntegrationTest · `unit` LogSpanExporterTest |
+| AC3 one request can be followed from the Messaging Service into the Intake Service | `integration` ObservabilityIntegrationTest (Messaging: the `traceparent` header and the client span) |
+| AC4 request metrics every minute per route and result; CareBridge's own events from them | `unit` MetricsReporterTest · `integration` ObservabilityIntegrationTest · workbook *CareBridge events* |
+| AC5 a dashboard with the three pillars | `observability/carebridge-workbook.json`, deployed; every query checked against the workspace |
+| TAC1 only listed fields leave the service; no URLs, SQL, users or addresses | `unit` LogSpanExporterTest, MetricsReporterTest · `integration` ObservabilityIntegrationTest (Account and Messaging: the address never appears) |
+| TAC2 health checks, security steps and the metrics report are not traced | `integration` ObservabilityIntegrationTest |
+| TAC3 no start-up cost and €0: start-up measured with half a CPU, daily limit on the workspace | `manual` Intake Service 6.7–8.1 s with tracing against 7.5–8.1 s before; Log Analytics daily limit 0.15 GB |
+
+## User story nr 16: tests in production
+
+Risk class B (BDTM): a wrong or missing check means a fault is found later (damage medium); the checks are simple
+(chance medium). A test that wrote data in production would do real harm, so every check is read-only. How it works:
+`docs/tests-in-production.md`.
+
+| Criterion | Proof |
+| --- | --- |
+| AC1 after every deploy, read-only checks of the live site: front-end and security headers, health, gateway secret, sign-in required | `unit` test_smoke_test.py · `manual` run against the live site, all 10 checks passed · `.github/workflows/smoke-test.yml`, called by every deploy |
+| AC2 a failing smoke test fails the run and counts as a failed deployment in the DORA report | `unit` test_dora.py (SmokeTestTest) · `unit` test_smoke_test.py (RunTest) |
+| AC3 a daily read-only journey of a patient on the live site, with the time of the first sign-in | `e2e-production` User story nr 16 AC3 · `manual` run against the live site: passed, first sign-in 0.9 s with the apps awake |
+| AC4 when the apps are stopped by hand, the journey says so and passes | `manual` front-end stopped: the journey was skipped with that message |
+| TAC1 nothing is created, changed, booked or emailed; the checks only read | `unit` test_smoke_test.py (the checks are GET only) · review of synthetic-journey.prod.ts |
+| TAC2 the smoke-test account's address and password are GitHub secrets, never in the code | `.github/workflows/synthetic-journey.yml` |
+
+## User story nr 17: releasing without users noticing
+
+Risk class A (BDTM): a release that breaks an open session, or a database change that breaks the running version,
+hits patients and GPs directly (damage high); releases happen several times a week (chance medium). How it works:
+`docs/releases.md`, ADR-017.
+
+| Criterion | Proof |
+| --- | --- |
+| AC1 someone using CareBridge in an open tab notices nothing during a release | `e2e-production` release watch: before the fix the page never appeared after the release; after it, 43 rounds and nothing noticed (local) |
+| AC2 they get the new version when they reload or open CareBridge again | `index.html` not cached (nginx); release watch |
+| AC3 traffic moves to a new version only when it is ready | `unit` test_deploy_app.py (probes) · the deploy of this story |
+| AC4 safe database changes go out in a normal release; risky ones only as an approved maintenance release with the maintenance page | `unit` test_check_migrations.py · `migration-check.yml` · `manual` maintenance page on and off locally |
+| TAC1 the front-end image carries only the previous release's page files | Dockerfile (release-files.txt) · `manual` release B held its 24 files plus 7 of release A |
+| TAC2 only reads are retried, at most twice, and only after a connection gap | `unit` retry.interceptor.spec |
+| TAC3 an applied migration is never changed | `unit` test_check_migrations.py |
+| TAC4 the maintenance page keeps /healthz healthy and is off by default | `manual` locally: 503 with the page, /healthz 200 |

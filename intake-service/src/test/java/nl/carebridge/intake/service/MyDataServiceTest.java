@@ -108,6 +108,21 @@ class MyDataServiceTest {
 		assertThat(second.getPatientName()).isEqualTo("Anna Jansen");
 	}
 
+	/** User story nr 11 AC6 TAC3: the new, verified address from the token goes on every question of the patient. */
+	@Test
+	void aChangedAddressGoesOnEveryQuestionOfThePatient() {
+		Intake first = new Intake();
+		first.setPatientEmail("old@example.com");
+		Intake second = new Intake();
+		second.setPatientEmail("old@example.com");
+		when(intakeRepository.findAllByPatientIdOrderBySubmittedAtAsc(owner)).thenReturn(List.of(first, second));
+
+		service.updateEmail(PATIENT);
+
+		assertThat(first.getPatientEmail()).isEqualTo(PATIENT.email());
+		assertThat(second.getPatientEmail()).isEqualTo(PATIENT.email());
+	}
+
 	@Test
 	void listsOnlyTheIdsOfThePatientsOwnQuestions() {
 		Intake first = new Intake();

@@ -1,0 +1,46 @@
+# Extra feature nr 4: every 15 minutes, ask Azure whether production is in trouble (the database down, an app that
+# keeps crashing, a failed change). Breaking the database on purpose showed nobody was told before; now a problem fails
+# this run and GitHub emails the repository owner. It only reads Azure's state: it never calls the apps, so it does not
+# wake them and costs no Azure compute. Apps switched off on purpose are not a problem.
+name: production-watch
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-watch
+  cancel-in-progress: true
+
+jobs:
+  watch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The production environment only for its Azure login; deployment: false, so this check is not listed as a deploy.
+    environment:
+      name: production
+      deployment: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Check production
+        env:
+          RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          DATABASE_SERVER: ${{ vars.DATABASE_SERVER }}
+        run: |
+          az extension add --name containerapp --upgrade --allow-preview true --only-show-errors
+          python3 scripts/production_watch.py --group "$RESOURCE_GROUP" --database "$DATABASE_SERVER"

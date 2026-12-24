@@ -29,6 +29,8 @@ import org.springframework.web.server.ResponseStatusException;
 
 import nl.carebridge.account.dto.LoginRequest;
 import nl.carebridge.account.service.AccountService;
+import nl.carebridge.account.service.EmailChangeService;
+import nl.carebridge.account.service.PasswordResetService;
 import nl.carebridge.account.service.SigningKey;
 import nl.carebridge.account.service.MailDomainChecker;
 import nl.carebridge.account.service.OwnTokens;
@@ -64,6 +66,12 @@ class AccountControllerTest {
 
 	@MockitoBean
 	private MailDomainChecker mailDomainChecker;
+
+	@MockitoBean
+	private EmailChangeService emailChangeService;
+
+	@MockitoBean
+	private PasswordResetService passwordResetService;
 
 	@Test
 	void signUpReturnsTheAccountWithoutPasswordData() throws Exception {
@@ -274,5 +282,113 @@ class AccountControllerTest {
 						.content("{\"name\": \" \"}"))
 				.andExpect(status().isBadRequest());
 		verify(accountService, never()).rename(any(), any());
+	}
+
+	/** User story nr 11 AC1 TAC1: asking to change the address, with the user's own token and current password. */
+	@Test
+	void aSignedInUserAsksForACodeForTheirNewAddress() throws Exception {
+		var anna = account("anna@example.com", "$2a$10$hash");
+		when(ownTokens.accountId("Bearer own.token")).thenReturn(anna.getId());
+
+		mockMvc.perform(post("/accounts/me/email").header("Authorization", "Bearer own.token").contentType(MediaType.APPLICATION_JSON)
+						.content("{\"email\": \"anna.new@example.org\", \"password\": \"Secret12\"}"))
+				.andExpect(status().isAccepted());
+
+		verify(emailChangeService).request(anna.getId(), "anna.new@example.org", "Secret12");
+	}
+
+	/** User story nr 11 AC4: an empty or malformed address or a missing password is refused before anything happens. */
+	@Test
+	void anInvalidChangeRequestIsRefused() throws Exception {
+		when(ownTokens.accountId("Bearer own.token")).thenReturn(account("anna@example.com", "$2a$10$hash").getId());
+
+		for (String body : new String[] {"{\"email\": \"not-an-address\", \"password\": \"Secret12\"}", "{\"email\": \"a@example.org\"}", "{}"}) {
+			mockMvc.perform(post("/accounts/me/email").header("Authorization", "Bearer own.token").contentType(MediaType.APPLICATION_JSON).content(body))
+					.andExpect(status().isBadRequest());
+		}
+		verify(emailChangeService, never()).request(any(), any(), any());
+	}
+
+	/** User story nr 11 AC4: the service's answers keep their status, so the screen can explain them. */
+	@Test
+	void aWrongPasswordOrATakenAddressKeepsItsStatus() throws Exception {
+		var anna = account("anna@example.com", "$2a$10$hash");
+		when(ownTokens.accountId("Bearer own.token")).thenReturn(anna.getId());
+		org.mockito.Mockito.doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN)).when(emailChangeService).request(anna.getId(), "a@example.org", "Wrong123");
+		org.mockito.Mockito.doThrow(new ResponseStatusException(HttpStatus.CONFLICT)).when(emailChangeService).request(anna.getId(), "bram@example.org", "Secret12");
+
+		mockMvc.perform(post("/accounts/me/email").header("Authorization", "Bearer own.token").contentType(MediaType.APPLICATION_JSON)
+						.content("{\"email\": \"a@example.org\", \"password\": \"Wrong123\"}"))
+				.andExpect(status().isForbidden());
+		mockMvc.perform(post("/accounts/me/email").header("Authorization", "Bearer own.token").contentType(MediaType.APPLICATION_JSON)
+						.content("{\"email\": \"bram@example.org\", \"password\": \"Secret12\"}"))
+				.andExpect(status().isConflict());
+	}
+
+	/** User story nr 11 AC2 TAC1: the right code returns a new token with the new address. */
+	@Test
+	void theRightCodeReturnsATokenWithTheNewAddress() throws Exception {
+		var changed = account("anna.new@example.org", "$2a$10$hash");
+		when(ownTokens.accountId("Bearer own.token")).thenReturn(changed.getId());
+		when(emailChangeService.confirm(changed.getId(), "123456")).thenReturn(changed);
+		when(tokenService.issue(changed)).thenReturn("changed.jwt.token");
+
+		mockMvc.perform(post("/accounts/me/email/confirm").header("Authorization", "Bearer own.token").contentType(MediaType.APPLICATION_JSON)
+						.content("{\"code\": \"123456\"}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.token").value("changed.jwt.token"));
+	}
+
+	/** User story nr 11: without the user's own token nothing can be changed. */
+	@Test
+	void withoutAValidTokenTheAddressCannotBeChanged() throws Exception {
+		when(ownTokens.accountId(any())).thenThrow(new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sign in again"));
+
+		mockMvc.perform(post("/accounts/me/email").header("Authorization", "Bearer google.token").contentType(MediaType.APPLICATION_JSON)
+						.content("{\"email\": \"a@example.org\", \"password\": \"Secret12\"}"))
+				.andExpect(status().isUnauthorized());
+		mockMvc.perform(post("/accounts/me/email/confirm").contentType(MediaType.APPLICATION_JSON).content("{\"code\": \"123456\"}"))
+				.andExpect(status().isUnauthorized());
+		verify(emailChangeService, never()).request(any(), any(), any());
+		verify(emailChangeService, never()).confirm(any(), any());
+	}
+
+	/** User story nr 12 AC2 AC7 TAC1: the same answer for every address, so nobody learns which ones have an account. */
+	@Test
+	void forgottenPasswordAlwaysGetsTheSameAnswer() throws Exception {
+		for (String email : new String[] {"anna@example.com", "nobody@example.com"}) {
+			mockMvc.perform(post("/accounts/password/forgot").contentType(MediaType.APPLICATION_JSON).content("{\"email\": \"" + email + "\"}"))
+					.andExpect(status().isAccepted())
+					.andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().string(""));
+		}
+		verify(passwordResetService).forgot("anna@example.com");
+		verify(passwordResetService).forgot("nobody@example.com");
+	}
+
+	/** User story nr 12 AC3 TAC2: the right code and a strong password return a sign-in token. */
+	@Test
+	void theRightCodeAndAStrongPasswordSignTheUserIn() throws Exception {
+		var anna = account("anna@example.com", "$2a$10$hash");
+		when(passwordResetService.reset("anna@example.com", "123456", "NewSecret2")).thenReturn(anna);
+		when(tokenService.issue(anna)).thenReturn("reset.jwt.token");
+
+		mockMvc.perform(post("/accounts/password/reset").contentType(MediaType.APPLICATION_JSON)
+						.content("{\"email\": \"anna@example.com\", \"code\": \"123456\", \"password\": \"NewSecret2\"}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.token").value("reset.jwt.token"));
+	}
+
+	/** User story nr 12 AC4 TAC2: a weak password or a malformed code is refused before the code is even checked. */
+	@Test
+	void aWeakPasswordOrAMalformedCodeIsRefused() throws Exception {
+		for (String body : new String[] {
+				"{\"email\": \"anna@example.com\", \"code\": \"123456\", \"password\": \"weak\"}",
+				"{\"email\": \"anna@example.com\", \"code\": \"123456\", \"password\": \"nocapital1\"}",
+				"{\"email\": \"anna@example.com\", \"code\": \"12ab\", \"password\": \"NewSecret2\"}",
+				"{\"code\": \"123456\", \"password\": \"NewSecret2\"}"}) {
+			mockMvc.perform(post("/accounts/password/reset").contentType(MediaType.APPLICATION_JSON).content(body))
+					.andExpect(status().isBadRequest());
+		}
+		verify(passwordResetService, never()).reset(any(), any(), any());
 	}
 }

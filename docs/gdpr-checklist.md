@@ -26,8 +26,9 @@ Health data is special category data (Article 9), the strictest kind. A question
 | Email for finding the account | Account database, **hashed** | Email sign-in | Until the account is deleted; unconfirmed accounts after 24 hours |
 | Password | Account database, **BCrypt hash** | Email sign-in | Until the account is deleted; unconfirmed accounts after 24 hours |
 | Failed sign-ins, lock time, created time | Account database, readable | Locking after wrong passwords | Until the account is deleted; unconfirmed accounts after 24 hours |
+| Appointment: time, patient name and email (**encrypted**), patient ID (**hashed**), when the reminder went out | Messaging database | Booking, the practice's changes and the reminder the day before (User stories nr 10 and 13) | Deleted with the reply: with the account, or 6 months after the question was sent |
 | Staff email addresses | Azure settings, local `.env`; never in git | Deciding who has a staff role | Until removed by hand |
-| IP addresses, requested URLs | Container logs in Azure Log Analytics | Finding faults | 30 days |
+| Structured logs, spans and request metrics: route template, method, status, duration, trace ID; never URLs, SQL, users or health data (User story nr 15) | Container logs in Azure Log Analytics, daily limit 0.15 GB | Finding faults and slow requests | 30 days |
 | Sign-in token | Browser `sessionStorage` | Staying signed in | Until the tab closes |
 | Database backups (copies of all the above) | Azure, Sweden Central | Recovery | 7 days |
 
@@ -48,7 +49,7 @@ Health data is special category data (Article 9), the strictest kind. A question
 | Right | Status | Today | Still needed |
 | --- | --- | --- | --- |
 | See their data (Art. 15) | ✅ | My data shows everything stored, including who opened each question | |
-| Correct their data (Art. 16) | 🟡 | Email accounts correct their name under My data; a Google user's name comes from Google | Changing the email address means a new account. |
+| Correct their data (Art. 16) | ✅ | Email accounts correct their name and change their email address under My data (User story nr 11: password again, a code to the new address, a notice to the old one); a Google user's name and address come from Google | |
 | Delete their data (Art. 17) | ✅ | Delete my account removes the account, questions and permission at once; backups clear after 7 days | A real practice must check the legal retention period for medical records first. |
 | Take their data with them (Art. 20) | ✅ | Download my data gives one JSON file | |
 | Limit or object (Art. 18, 21) | 📄 | No process | A contact address and a process at the practice. |
@@ -60,7 +61,7 @@ Health data is special category data (Article 9), the strictest kind. A question
 | --- | --- | --- | --- |
 | Access control (Art. 25, 32) | ✅ | Every question needs a token; patients only get their own; queue is staff only; staff need a verified email | |
 | Need-to-know inside the practice (Art. 5(1)(f)) | 🟡 | Assistant and GP roles exist | Both see all health details; the practice must confirm the assistant needs that. |
-| Passwords (Art. 32) | ✅ | BCrypt hash, password rules, lock after 5 wrong tries, same message for wrong email or password | |
+| Passwords (Art. 32) | ✅ | BCrypt hash, password rules, lock after 5 wrong tries, same message for wrong email or password. "Forgot your password?" (User story nr 12) sends a hashed, one-time code to the account's address, gives the same answer for every address, and tells the patient when the password changed | Sign-in tokens cannot be withdrawn: after a new password, a session that was already signed in elsewhere ends within one hour at the latest. |
 | Encryption (Art. 32) | ✅ | HTTPS and TLS to the database. Answers, names and emails are also encrypted by the services (AES-256-GCM), so a copy of the database does not show them. Values that are only compared are hashed (HMAC-SHA-256). | The key is a single point of failure: keep a safe copy, and plan how to change it. |
 | Secrets (Art. 32) | ✅ | Azure secrets and GitHub settings, never in git | |
 | Known vulnerabilities (Art. 32) | ✅ | Trivy gate blocks deploys, weekly scan, Dependabot, SonarQube for own code | |
@@ -100,5 +101,6 @@ The next feature touches this checklist directly, so it starts with these rules:
 
 In order of importance. Each becomes a user story, with acceptance criteria and tests first.
 
-1. Changing the email address of an account.
-2. Narrowing the database firewall, once a paid virtual network is possible.
+1. Narrowing the database firewall, once a paid virtual network is possible.
+
+Done: changing the email address of an account (User story nr 11).

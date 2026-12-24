@@ -6,6 +6,8 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.authorization.AuthorityAuthorizationManager;
+import org.springframework.security.authorization.AuthorizationManagers;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -34,11 +36,16 @@ public class SecurityConfig {
 						// Only the GP answers questions; assistants prepare the queue.
 						.requestMatchers(HttpMethod.POST, "/questions/*/replies").hasRole(Role.GP.name())
 						.requestMatchers("/me/replies").hasRole(Role.PATIENT.name())
-						// User story nr 10: patients book and cancel their own appointments; staff see the list of a day.
-						.requestMatchers(HttpMethod.GET, "/appointments/free").hasRole(Role.PATIENT.name())
+						// User story nr 10 and 13: patients book; patients and staff cancel; staff move and see the list of a day.
+						.requestMatchers(HttpMethod.GET, "/appointments/free").hasAnyRole(Role.PATIENT.name(), Role.GP_ASSISTANT.name(), Role.GP.name())
 						.requestMatchers(HttpMethod.POST, "/replies/*/appointment").hasRole(Role.PATIENT.name())
-						.requestMatchers(HttpMethod.DELETE, "/appointments/*").hasRole(Role.PATIENT.name())
+						.requestMatchers(HttpMethod.DELETE, "/appointments/*").hasAnyRole(Role.PATIENT.name(), Role.GP_ASSISTANT.name(), Role.GP.name())
+						.requestMatchers(HttpMethod.PUT, "/appointments/*").hasAnyRole(Role.GP_ASSISTANT.name(), Role.GP.name())
 						.requestMatchers(HttpMethod.GET, "/appointments").hasAnyRole(Role.GP_ASSISTANT.name(), Role.GP.name())
+						// User story nr 13: only a proven address may be copied onto the patient's appointments.
+						.requestMatchers(HttpMethod.PUT, "/me/appointments/email").access(AuthorizationManagers.allOf(
+								AuthorityAuthorizationManager.hasRole(Role.PATIENT.name()),
+								AuthorityAuthorizationManager.hasAuthority(CurrentUserResolver.EMAIL_VERIFIED)))
 						.anyRequest().authenticated())
 				.oauth2ResourceServer(oauth2 -> oauth2.jwt(jwt -> jwt.jwtAuthenticationConverter(authenticationConverter)))
 				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))

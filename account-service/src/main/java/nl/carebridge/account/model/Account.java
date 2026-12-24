@@ -68,6 +68,25 @@ public class Account {
 	@Column(nullable = false)
 	private int codesSentCount;
 
+	/** User story nr 11: the new address, waiting for the code sent to it. */
+	@Convert(converter = EncryptedText.class)
+	private String pendingEmail;
+
+	private String emailChangeCodeHash;
+
+	private Instant emailChangeExpiresAt;
+
+	@Column(nullable = false)
+	private int emailChangeAttempts;
+
+	/** User story nr 12: the code to set a new password, hashed. */
+	private String passwordResetCodeHash;
+
+	private Instant passwordResetExpiresAt;
+
+	@Column(nullable = false)
+	private int passwordResetAttempts;
+
 	public UUID getId() {
 		return id;
 	}
@@ -186,5 +205,61 @@ public class Account {
 
 	public void setCodesSentCount(int codesSentCount) {
 		this.codesSentCount = codesSentCount;
+	}
+
+	public String getPendingEmail() {
+		return pendingEmail;
+	}
+
+	public void setPendingEmail(String pendingEmail) {
+		this.pendingEmail = pendingEmail;
+	}
+
+	public String getEmailChangeCodeHash() {
+		return emailChangeCodeHash;
+	}
+
+	public void setEmailChangeCodeHash(String emailChangeCodeHash) {
+		this.emailChangeCodeHash = emailChangeCodeHash;
+	}
+
+	public Instant getEmailChangeExpiresAt() {
+		return emailChangeExpiresAt;
+	}
+
+	public void setEmailChangeExpiresAt(Instant emailChangeExpiresAt) {
+		this.emailChangeExpiresAt = emailChangeExpiresAt;
+	}
+
+	public int getEmailChangeAttempts() {
+		return emailChangeAttempts;
+	}
+
+	public void setEmailChangeAttempts(int emailChangeAttempts) {
+		this.emailChangeAttempts = emailChangeAttempts;
+	}
+
+	public String getPasswordResetCodeHash() {
+		return passwordResetCodeHash;
+	}
+
+	public void setPasswordResetCodeHash(String passwordResetCodeHash) {
+		this.passwordResetCodeHash = passwordResetCodeHash;
+	}
+
+	public Instant getPasswordResetExpiresAt() {
+		return passwordResetExpiresAt;
+	}
+
+	public void setPasswordResetExpiresAt(Instant passwordResetExpiresAt) {
+		this.passwordResetExpiresAt = passwordResetExpiresAt;
+	}
+
+	public int getPasswordResetAttempts() {
+		return passwordResetAttempts;
+	}
+
+	public void setPasswordResetAttempts(int passwordResetAttempts) {
+		this.passwordResetAttempts = passwordResetAttempts;
 	}
 }

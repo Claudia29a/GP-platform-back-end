@@ -1,0 +1,37 @@
+# User story nr 16: read-only checks against the live site right after a deploy. Called by every deploy job (the
+# service workflows here and frontend.yml in the front-end repository), or run by hand under Actions.
+name: smoke-test
+
+on:
+  workflow_call:
+    inputs:
+      expected-version:
+        description: Extra feature nr 3 - the commit the front-end should now run (checked at /version.json); empty skips it
+        type: string
+        required: false
+        default: ''
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke-test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Claudia29a/GP-platform-back-end
+          sparse-checkout: scripts
+      - name: Test the smoke test itself
+        run: python3 -m unittest scripts/test_smoke_test.py
+      - name: Check the live site (read-only)
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+          ACCOUNT_URL: ${{ vars.ACCOUNT_URL }}
+          INTAKE_URL: ${{ vars.INTAKE_URL }}
+          MESSAGING_URL: ${{ vars.MESSAGING_URL }}
+          EXPECTED_VERSION: ${{ inputs.expected-version }}
+        # Extra feature nr 4, experiment 4: without the exit at the end, the step ends with the exit code of tee,
+        # so a failed check still let the job succeed.
+        run: python3 scripts/smoke_test.py | tee -a "$GITHUB_STEP_SUMMARY"; exit "${PIPESTATUS[0]}"

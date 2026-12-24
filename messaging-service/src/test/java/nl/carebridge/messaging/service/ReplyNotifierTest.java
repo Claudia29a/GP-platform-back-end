@@ -94,6 +94,42 @@ class ReplyNotifierTest {
 		assertThat(mail.getValue().getText()).contains("Tuesday 1 December 2026 at 10:00", "cancelled");
 	}
 
+	/** User story nr 13 AC3: a moved appointment names the old and the new time. */
+	@Test
+	void tellsThePatientTheAppointmentWasMoved() {
+		assertThat(notifier().appointmentMoved("anna@example.com", QUESTION.id(), "Tuesday 1 December 2026", "10:00",
+				"Wednesday 2 December 2026", "14:00")).isTrue();
+
+		ArgumentCaptor<SimpleMailMessage> mail = ArgumentCaptor.forClass(SimpleMailMessage.class);
+		verify(sender).send(mail.capture());
+		assertThat(mail.getValue().getTo()).containsExactly("anna@example.com");
+		assertThat(mail.getValue().getSubject()).isEqualTo("Your appointment has been moved");
+		assertThat(mail.getValue().getText())
+				.contains("Tuesday 1 December 2026 at 10:00", "Wednesday 2 December 2026 at 14:00", "/questions/3f1c2a4e-0000-4000-8000-000000000001");
+	}
+
+	/** User story nr 13 AC3: a cancellation by the practice links to choosing a new time. */
+	@Test
+	void tellsThePatientThePracticeCancelled() {
+		assertThat(notifier().appointmentCancelledByPractice("anna@example.com", QUESTION.id(), "Tuesday 1 December 2026", "10:00")).isTrue();
+
+		ArgumentCaptor<SimpleMailMessage> mail = ArgumentCaptor.forClass(SimpleMailMessage.class);
+		verify(sender).send(mail.capture());
+		assertThat(mail.getValue().getSubject()).isEqualTo("The practice has cancelled your appointment");
+		assertThat(mail.getValue().getText()).contains("Tuesday 1 December 2026 at 10:00", "choose a new time", "/questions/");
+	}
+
+	/** User story nr 13 AC4: the reminder has the date, the time and where to cancel, without health details. */
+	@Test
+	void remindsThePatientTheDayBefore() {
+		assertThat(notifier().appointmentReminder("anna@example.com", QUESTION.id(), "Tuesday 1 December 2026", "10:00")).isTrue();
+
+		ArgumentCaptor<SimpleMailMessage> mail = ArgumentCaptor.forClass(SimpleMailMessage.class);
+		verify(sender).send(mail.capture());
+		assertThat(mail.getValue().getSubject()).isEqualTo("Reminder: your appointment at your GP practice");
+		assertThat(mail.getValue().getText()).contains("Tuesday 1 December 2026 at 10:00", "cancel", "/questions/").doesNotContain("Rash", "cream");
+	}
+
 	private static nl.carebridge.messaging.model.Reply reply(boolean appointment) {
 		return new nl.carebridge.messaging.model.Reply(QUESTION.id(), "gp", "Dr. Jansen", "Use the cream.", appointment,
 				java.time.Instant.parse("2026-11-17T10:00:00Z"), QUESTION.submittedAt());
