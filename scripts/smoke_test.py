@@ -16,6 +16,9 @@ import urllib.request
 from dataclasses import dataclass, field
 
 
+# Extra feature nr 3: the DORA report reads this in the smoke test's log, to tell a stopped app from a broken release.
+STOPPED = "the app is stopped (Azure: Failed to resolve route)"
+
 @dataclass
 class Answer:
     status: int
@@ -36,7 +39,7 @@ class Check:
     def problem(self, answer: Answer) -> str | None:
         """None when the answer is right, otherwise what is wrong, in words."""
         if answer.status == 502 and "Failed to resolve route" in answer.body:
-            return "the app is stopped (Azure: Failed to resolve route)"
+            return STOPPED
         if answer.status != self.expect_status:
             return f"expected status {self.expect_status}, got {answer.status}"
         for name, start in self.expect_headers.items():
