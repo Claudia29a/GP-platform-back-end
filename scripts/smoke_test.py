@@ -40,6 +40,9 @@ class Check:
         """None when the answer is right, otherwise what is wrong, in words."""
         if answer.status == 502 and "Failed to resolve route" in answer.body:
             return STOPPED
+        # The front-end's own environment (custom domain, 25 Dec 2026) answers a stopped app with Azure's 404 page.
+        if answer.status == 404 and "This Container App is stopped or does not exist" in answer.body:
+            return STOPPED
         if answer.status != self.expect_status:
             return f"expected status {self.expect_status}, got {answer.status}"
         for name, start in self.expect_headers.items():

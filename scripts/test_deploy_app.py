@@ -1,10 +1,12 @@
 """[unit] User story nr 17: how a deploy replaces an app on Azure without users noticing.
 Run: python3 -m unittest scripts/test_deploy_app.py"""
 
+import json
 import re
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parent))
 
@@ -104,6 +106,37 @@ class NewVersionTest(unittest.TestCase):
 
     def test_no_replica_yet_is_waited_for(self):
         self.assertEqual(deploy_app.new_version_state([], self.DEPLOYED), "waiting")
+
+
+class AlreadyLiveTest(unittest.TestCase):
+    """[unit] Deploying the version that is already live (a pipeline run again on the same commit, 25 December 2026):
+    Azure starts no new replica for an unchanged app, so waiting for one failed the deploy although nothing was wrong."""
+
+    def live(self, image, kind="frontend"):
+        container = {"name": "frontend", "image": image, "probes": deploy_app.probes(kind)}
+        return {"id": "/subscriptions/s/resourceGroups/g/providers/Microsoft.App/containerApps/frontend",
+                "properties": {"template": {"containers": [container], "scale": {"minReplicas": 0, "maxReplicas": 1}}}}
+
+    def test_the_same_image_with_its_probes_is_already_live(self):
+        self.assertTrue(deploy_app.already_live(self.live("ghcr.io/x/web:abc")["properties"]["template"], "ghcr.io/x/web:abc", "frontend"))
+
+    def test_a_new_image_or_missing_probes_is_a_real_change(self):
+        template = self.live("ghcr.io/x/web:abc")["properties"]["template"]
+        self.assertFalse(deploy_app.already_live(template, "ghcr.io/x/web:def", "frontend"))
+        template["containers"][0].pop("probes")
+        self.assertFalse(deploy_app.already_live(template, "ghcr.io/x/web:abc", "frontend"))
+
+    def test_deploying_the_live_version_changes_nothing_and_says_so(self):
+        calls = []
+
+        def fake_az(*args):
+            calls.append(args)
+            return json.dumps(self.live("ghcr.io/x/web:abc")) if args[:2] == ("containerapp", "show") else ""
+
+        with mock.patch.object(deploy_app, "az", fake_az):
+            changed = deploy_app.deploy("frontend", "g", "ghcr.io/x/web:abc", "frontend")
+        self.assertFalse(changed)
+        self.assertEqual([("containerapp", "show")], [c[:2] for c in calls])
 
 
 class SmokeTestRunsTest(unittest.TestCase):
