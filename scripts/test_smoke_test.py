@@ -42,6 +42,22 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(check.problem(answer(502, '{"error":"Failed to resolve route"}')), "the app is stopped (Azure: Failed to resolve route)")
 
 
+class StoppedFrontEndTest(unittest.TestCase):
+    """[unit] Since 25 December 2026 the front-end runs in its own Azure environment (for the custom domain). There, a
+    stopped app answers 404 with Azure's own page instead of 502 "Failed to resolve route"."""
+
+    PAGE = ("<title>Azure Container App - Unavailable</title>"
+            "<h1>Error 404 - This Container App is stopped or does not exist.</h1>")
+
+    def test_azures_stopped_page_is_a_stopped_app(self):
+        check = smoke_test.Check("Front-end loads", "site", "/", expect_status=200)
+        self.assertEqual(check.problem(answer(404, self.PAGE)), smoke_test.STOPPED)
+
+    def test_any_other_404_is_a_real_problem(self):
+        check = smoke_test.Check("Front-end loads", "site", "/", expect_status=200)
+        self.assertEqual(check.problem(answer(404, "<h1>404 Not Found</h1>")), "expected status 200, got 404")
+
+
 class RunTest(unittest.TestCase):
     """[unit] Running the checks: a cold start is waited for, and the result is a report."""
 

@@ -14,6 +14,7 @@ on an Azure for Students subscription with a hard spending limit. The rule is �
 | `frontend` | Container App | 0.25 CPU, 0.5 GiB, 0–1 replica | nginx serves the Angular app and forwards `/api` to the services |
 | `account-service`, `intake-service`, `messaging-service` | Container Apps | 0.5 CPU, 1 GiB each, 0–1 replica | One Spring Boot service per business capability (ADR-004) |
 | `cae-carebridge` | Container Apps environment, Express mode, Consumption profile | – | Pay per use; scales to zero, so no cost when nobody uses CareBridge |
+| `cae-carebridge-site` | Container Apps environment, ConsumptionOnly mode, only for the front-end | – | Since 25 Dec 2026: Express environments do not support custom domains, so the front-end moved here for https://www.carebridge.click (free managed certificate; the domain's DNS is at Namecheap). Pay per use, scales to zero |
 | `psql-carebridge-claudia` | PostgreSQL Flexible Server 17 | Burstable B1ms, 32 GB | One server, a separate database and user per service (ADR-005); covered by the student free tier |
 | `workspace-rgcarebridge9veA` | Log Analytics | 30 days, at most 0.15 GB a day | Logs, traces and metrics of all apps (ADR-016) |
 | `id-github-deploy` | Managed identity | Contributor on this resource group only | Lets GitHub deploy without a password |

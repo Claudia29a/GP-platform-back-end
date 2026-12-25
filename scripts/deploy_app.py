@@ -143,18 +143,34 @@ def set_maintenance(group: str, on: bool, site_url: str) -> None:
         print(f"::warning::The site did not show {'the maintenance page' if on else 'CareBridge again'} in time.")
 
 
-def deploy(app: str, group: str, image: str, kind: str) -> None:
+def probe_paths(probes_list: list) -> set:
+    return {(p.get("type"), p.get("httpGet", {}).get("path")) for p in probes_list or []}
+
+
+def already_live(current_template: dict, image: str, kind: str) -> bool:
+    """The app runs this image with these probes already: Azure would start no new replica, so there is nothing to wait for."""
+    container = current_template["containers"][0]
+    return container.get("image") == image and probe_paths(container.get("probes")) == probe_paths(probes(kind))
+
+
+def deploy(app: str, group: str, image: str, kind: str) -> bool:
+    """Deploys the image; False when that version was already live (nothing changed)."""
     current = json.loads(az("containerapp", "show", "-n", app, "-g", group, "-o", "json"))
+    if already_live(current["properties"]["template"], image, kind):
+        print(f"{image} is already live; nothing to deploy.")
+        return False
     url = f"https://management.azure.com{current['id']}?api-version=2025-01-01"
     try:
         body = {"properties": {"template": template(current["properties"]["template"], image, probes(kind))}}
         az("rest", "--method", "patch", "--url", url, "--body", json.dumps(body), "-o", "none")
         print(f"Deployed {image} with health probes")
+        return True
     except subprocess.CalledProcessError as error:
         # Should the environment refuse probes, the release still goes out, as before.
         print(f"::warning::Health probes were refused ({error.stderr.strip()[:200]}); deploying the image without them.")
         az("containerapp", "update", "-n", app, "-g", group, "--image", image, "-o", "none")
         print(f"Deployed {image}")
+        return True
 
 
 def main() -> int:
@@ -176,8 +192,11 @@ def main() -> int:
     ready = False
     try:
         deployed_at = datetime.now(timezone.utc)
-        deploy(args.app, args.group, args.image, args.kind)
-        ready = wait_for_new_version(args.app, args.group, args.health_url, deployed_at)
+        if deploy(args.app, args.group, args.image, args.kind):
+            ready = wait_for_new_version(args.app, args.group, args.health_url, deployed_at)
+        else:
+            # Nothing changed, so no new replica comes: the live version only has to answer its health check.
+            ready = wait_for(args.health_url, 200)
         print("The new version is ready." if ready else "::error::The new version did not become ready in time.")
     finally:
         if maintenance:
